@@ -19,13 +19,19 @@ public class Game {
     private static int roundNumber;
 
     public Game(int numOfPlayers){
-        barrier = new CyclicBarrier(numOfPlayers);
+        barrier = createBarrier(numOfPlayers);
         barrierChanged = false;
         playerList = new ArrayList<>();
         activePlayers = new boolean[numOfPlayers];
         Arrays.fill(activePlayers, Boolean.TRUE);
         whosTurnIsIt = 0;
-        roundNumber = 0;
+        roundNumber = -1; //waiting for logins also trips the barrier, which brings this to 0
+    }
+
+    //The round number only changes while every player is waiting at the barrier,
+    //so all players agree on whether the round limit has been reached
+    private static CyclicBarrier createBarrier(int size){
+        return new CyclicBarrier(size, Game::incrementRoundNumber);
     }
 
     public static void dealCards(){
@@ -92,7 +98,7 @@ public class Game {
     }
 
 
-    public static void addPlayerToList(Player player){
+    public static synchronized void addPlayerToList(Player player){
         playerList.add(player);
     }
 
@@ -102,7 +108,7 @@ public class Game {
 
     public static synchronized void makeBarrierChanges(){
         if(barrierChanged){
-            barrier = new CyclicBarrier(newBarrierSize);
+            barrier = createBarrier(newBarrierSize);
         }
         barrierChanged = false;
     }
@@ -140,7 +146,7 @@ public class Game {
         return roundNumber != ROUND_LIMIT;
     }
 
-    public static void incrementRoundNumber(){
+    private static void incrementRoundNumber(){
         roundNumber++;
     }
 

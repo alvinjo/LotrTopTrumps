@@ -15,11 +15,13 @@ import static toptrumps.game.Game.roundLimitNotReached;
 public class Player implements Runnable {
 
     private List<Card> deck;
+    private Socket socket;
     private Scanner in;
     private PrintWriter out;
     private String username;
 
     public Player(Socket socket){
+        this.socket = socket;
         try{
             in = new Scanner(socket.getInputStream());
             out = new PrintWriter(socket.getOutputStream(), true);
@@ -29,6 +31,14 @@ public class Player implements Runnable {
     }
 
     public void run() {
+        try{
+            play();
+        }finally{
+            closeConnection();
+        }
+    }
+
+    private void play(){
         login();
         waitForOtherPlayers();
         Game.dealCards();
@@ -40,6 +50,14 @@ public class Player implements Runnable {
             waitForOtherPlayers();
         }
         EndGame.messages(this);
+    }
+
+    private void closeConnection(){
+        try{
+            socket.close();
+        }catch (IOException e){
+            e.printStackTrace();
+        }
     }
 
     private void login(){
@@ -56,7 +74,6 @@ public class Player implements Runnable {
         roundStartMessages(actingPlayer);
 
         if(actingPlayer.equals(this)){
-            Game.incrementRoundNumber();
             cardAttribSelection();
         }
     }
