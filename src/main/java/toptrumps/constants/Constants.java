@@ -53,6 +53,6 @@ public class Constants {
     public static final String ROUND_LIMIT_MESSAGE = "\n\r##### ROUND LIMIT REACHED #####";
 
     //DeckBuilder Class
-    public static final String PATH_TO_CARD_FILE = "C:\\Users\\Alvin\\IdeaProjects\\Lotr\\src\\main\\java\\toptrumps\\deck\\cardsoriginal.txt";
+    public static final String CARD_FILE = "/cardsoriginal.txt"; //in src/main/resources
 
 }
