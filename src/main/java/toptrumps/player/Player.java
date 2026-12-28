@@ -7,6 +7,7 @@ import java.io.PrintWriter;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Scanner;
 import java.util.concurrent.BrokenBarrierException;
 import static toptrumps.constants.Constants.*;
@@ -19,6 +20,8 @@ public class Player implements Runnable {
     private Scanner in;
     private PrintWriter out;
     private String username;
+    private boolean connected = true;
+    private String[] selection; //attribute and condition picked this round
 
     public Player(Socket socket){
         this.socket = socket;
@@ -39,13 +42,14 @@ public class Player implements Runnable {
     }
 
     private void play(){
-        login();
+        if(!login()){
+            return;
+        }
         waitForOtherPlayers();
         Game.dealCards();
         displayCards();
 
         while(nobodyHasWonYet() && stillInTheGame() && roundLimitNotReached()){
-            Game.makeBarrierChanges();
             checkTurn();
             waitForOtherPlayers();
         }
@@ -60,9 +64,17 @@ public class Player implements Runnable {
         }
     }
 
-    private void login(){
-        username = Input.login(in, out);
-        Game.addPlayerToList(this);
+    private boolean login(){
+        try{
+            username = Input.login(in, out);
+        }catch (NoSuchElementException e){ //disconnected before logging in
+            return false;
+        }
+        if(!Game.addPlayerToList(this)){
+            out.println(GAME_FULL_MESSAGE);
+            return false;
+        }
+        return true;
     }
 
     private void displayCards(){
@@ -113,8 +125,18 @@ public class Player implements Runnable {
     }
 
     private void cardAttribSelection(){
-        String[] attributeAndCondition = Input.attribInput(in, out);
-        battle(attributeAndCondition);
+        try{
+            selection = Input.attribInput(in, out);
+        }catch (NoSuchElementException e){ //disconnected, gets dropped at the end of the round
+            connected = false;
+        }
+    }
+
+    public void playSelection(){
+        if(selection != null){
+            battle(selection);
+            selection = null;
+        }
     }
 
     private void battle(String[] attributeAndCondition){
@@ -153,6 +175,10 @@ public class Player implements Runnable {
         } catch (InterruptedException | BrokenBarrierException e) {
             e.printStackTrace();
         }
+    }
+
+    public boolean isConnected(){
+        return connected && !out.checkError();
     }
 
     public String getUsername() {

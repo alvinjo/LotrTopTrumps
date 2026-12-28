@@ -9,7 +9,7 @@ import static toptrumps.game.Game.*;
 public class EndGame {
 
     public static void messages(Player thisPlayer){
-        if(getActivePlayers().size()==1){ //one player wins
+        if(getActivePlayers().size()<=1){ //one player wins, or nobody is left
             winLoseMessage(thisPlayer);
         }else if(!roundLimitNotReached()){ //round limit reached
             drawScenario(thisPlayer);

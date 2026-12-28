@@ -42,6 +42,9 @@ public class Constants {
     public static String ROUND_LOSE_MESSAGE(String username){return "\n\r" + username + " won! You lost a card!";}
     public static final String ROUND_DRAW_MESSAGE = "\n\rOne or more players tied! Everyone's top card is added to the card pile.";
 
+    public static String PLAYER_LEFT_MESSAGE(String username){return "\n\r" + username + " left the game! Their cards have been shared out.";}
+    public static final String GAME_FULL_MESSAGE = "\n\rSorry, this game is full.";
+
     //EndGame Class
     public static final String WIN_MESSAGE = "\n\r##### You win the game! #####";
     public static final String LOSE_MESSAGE = "\n\r##### You ran out of cards! #####";

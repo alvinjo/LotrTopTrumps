@@ -3,6 +3,7 @@ package toptrumps.deck;
 import toptrumps.game.Game;
 import toptrumps.player.Player;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -24,6 +25,14 @@ public class DeckManager {
             }
         }
         cardsDealt = true;
+    }
+
+    public static void shareOutCards(Player from, List<Player> players){
+        List<Card> cards = from.getDeck();
+        for (int i = 0; i < cards.size(); i++) {
+            players.get(i % players.size()).addCard(cards.get(i));
+        }
+        from.setDeck(new ArrayList<>());
     }
 
     private static int[] calcDistribution(int parts){

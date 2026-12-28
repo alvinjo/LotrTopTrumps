@@ -14,13 +14,10 @@ public class Game {
     private static List<Player> playerList;
     private static boolean[] activePlayers;
     private static int whosTurnIsIt;
-    private static int newBarrierSize;
-    private static boolean barrierChanged;
     private static int roundNumber;
 
     public Game(int numOfPlayers){
         barrier = createBarrier(numOfPlayers);
-        barrierChanged = false;
         playerList = new ArrayList<>();
         activePlayers = new boolean[numOfPlayers];
         Arrays.fill(activePlayers, Boolean.TRUE);
@@ -28,10 +25,42 @@ public class Game {
         roundNumber = -1; //waiting for logins also trips the barrier, which brings this to 0
     }
 
-    //The round number only changes while every player is waiting at the barrier,
-    //so all players agree on whether the round limit has been reached
     private static CyclicBarrier createBarrier(int size){
-        return new CyclicBarrier(size, Game::incrementRoundNumber);
+        return new CyclicBarrier(size, Game::endRound);
+    }
+
+    //Everything that changes the state of the game happens here, while every player is
+    //waiting at the barrier. Otherwise a slow thread could see the result of a round
+    //before starting it, and leave the others waiting for it forever
+    private static void endRound(){
+        incrementRoundNumber();
+        if(roundNumber > 0){ //0 means everyone has just logged in and has no cards yet
+            getWhosTurnIsIt().playSelection();
+            dropDisconnectedPlayers();
+        }
+        makeBarrierChanges();
+    }
+
+    private static void dropDisconnectedPlayers(){
+        List<Player> dropped = new ArrayList<>();
+        for (int i = 0; i < activePlayers.length; i++) {
+            if(activePlayers[i] && !playerList.get(i).isConnected()){
+                activePlayers[i] = false;
+                dropped.add(playerList.get(i));
+            }
+        }
+
+        List<Player> remaining = getActivePlayers();
+        if(dropped.isEmpty() || remaining.isEmpty()){
+            return;
+        }
+        for (Player p : dropped) {
+            DeckManager.shareOutCards(p, remaining);
+            remaining.forEach(r -> r.printOut(PLAYER_LEFT_MESSAGE(p.getUsername())));
+        }
+        if(!activePlayers[whosTurnIsIt]){
+            incrementWhosTurnIsIt();
+        }
     }
 
     public static void dealCards(){
@@ -66,10 +95,8 @@ public class Game {
         for (int i = 0; i < players.size(); i++) {
             if(players.get(i).getDeck().size()==0){
                 activePlayers[i] = false;
-                barrierChanged = true;
             }
         }
-        newBarrierSize = (int) getNumOfActivePlayers();
     }
 
     public static void incrementWhosTurnIsIt(){
@@ -98,19 +125,23 @@ public class Game {
     }
 
 
-    public static synchronized void addPlayerToList(Player player){
+    public static synchronized boolean addPlayerToList(Player player){
+        if(playerList.size() == activePlayers.length){
+            return false;
+        }
         playerList.add(player);
+        return true;
     }
 
     public static CyclicBarrier getBarrier() {
         return barrier;
     }
 
-    public static synchronized void makeBarrierChanges(){
-        if(barrierChanged){
-            barrier = createBarrier(newBarrierSize);
+    private static void makeBarrierChanges(){
+        int size = (int) getNumOfActivePlayers();
+        if(size > 0 && size != barrier.getParties()){
+            barrier = createBarrier(size);
         }
-        barrierChanged = false;
     }
 
     public static List<Player> getActivePlayers(){
