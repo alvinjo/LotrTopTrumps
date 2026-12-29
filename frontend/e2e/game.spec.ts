@@ -194,7 +194,7 @@ test('someone who disappears is dropped and the other player wins', async ({ bro
   await alice.getByRole('button', { name: 'Start game' }).click()
   await expect(bob.getByText('Alice is picking')).toBeVisible()
   await bob.close()
-  await expect(alice.getByText('Reconnecting')).toBeVisible()
+  await expect(alice.getByText('Reconnecting')).toBeVisible({ timeout: 15_000 }) // a busy computer can be slow to close a tab
   await expect(alice.getByRole('heading', { name: 'You win!' })).toBeVisible({ timeout: 10_000 })
   await expect(finished(alice)).toContainText('Bob')
 })

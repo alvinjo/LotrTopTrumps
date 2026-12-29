@@ -75,7 +75,7 @@ export function Home({ inviteCode, notice, onSeat, onCancelInvite }: Props) {
 
   return (
     <main className="home">
-      <h1>Top Trumps</h1>
+      <h1>Trumps</h1>
       <p className="intro">Pick your card's best stat, beat everyone else's and take their cards. 2 to 6 players.</p>
       <form className="panel" onSubmit={submit(() => sit(() => createLobby(name, DEFAULT_SETTINGS)))}>
         {nameField}
