@@ -1,0 +1,417 @@
+package toptrumps.lobby;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import toptrumps.game.Direction;
+import toptrumps.game.Outcome;
+import toptrumps.game.Selection;
+import toptrumps.lobby.Lobby.Phase;
+import toptrumps.lobby.LobbyException.Code;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class LobbyTest {
+
+    private static final Selection PICK = new Selection("age", Direction.HIGH);
+    private static final Duration REVEAL = Duration.ofSeconds(4);
+
+    private final FakeTimers timers = new FakeTimers();
+    private final LobbyService service = new LobbyService(new DeckCatalog(),
+            new LobbyTimings(Duration.ofSeconds(20), Duration.ofSeconds(35), REVEAL, Duration.ofMinutes(15)), timers);
+    private Lobby lobby;
+
+    private static LobbySettings settings(int players, Visibility visibility) {
+        return new LobbySettings(players, "lotr", 20, visibility);
+    }
+
+    /** A player with a browser that remembers what it was last sent. */
+    private class Player implements Connection {
+        final Seat seat;
+        LobbyView view;
+        String closedBecause;
+
+        Player(Seat seat) {
+            this.seat = seat;
+            lobby.connect(seat.token(), this);
+        }
+
+        @Override
+        public void send(Object message) {
+            view = (LobbyView) message;
+        }
+
+        @Override
+        public void close(String reason) {
+            closedBecause = reason;
+        }
+
+        boolean myTurn() {
+            return seat.playerId().equals(view.game().currentPlayerId());
+        }
+
+        void pick() {
+            lobby.pick(seat.token(), PICK);
+        }
+
+        void disconnect() {
+            lobby.disconnected(seat.token(), this);
+        }
+
+        List<String> names() {
+            return view.players().stream().map(LobbyView.PlayerView::name).toList();
+        }
+    }
+
+    private Player create(int players) {
+        Seat seat = service.create("Host", settings(players, Visibility.PUBLIC));
+        lobby = service.get(seat.code());
+        return new Player(seat);
+    }
+
+    private Player join(String name) {
+        return new Player(lobby.join(name));
+    }
+
+    private static void assertRefused(Code code, Executable action) {
+        assertEquals(code, assertThrows(LobbyException.class, action).code());
+    }
+
+    private static void seconds(FakeTimers timers, int seconds) {
+        timers.advance(Duration.ofSeconds(seconds));
+    }
+
+    // Joining
+
+    @Test
+    void playersSeeEachOtherJoin() {
+        Player host = create(3);
+        Player guest = join("Guest");
+        assertEquals(List.of("Host", "Guest"), host.names());
+        assertEquals(host.seat.playerId(), guest.view.hostId());
+        assertEquals(guest.seat.playerId(), guest.view.you());
+        assertEquals(Phase.WAITING, guest.view.phase());
+    }
+
+    @Test
+    void joiningIsRefusedWhenItShouldBe() {
+        Player host = create(2);
+        assertRefused(Code.NAME_TAKEN, () -> lobby.join(" host "));
+        assertRefused(Code.INVALID, () -> lobby.join(null));
+        assertRefused(Code.INVALID, () -> lobby.join("  "));
+        assertRefused(Code.INVALID, () -> lobby.join("<b>hi</b>"));
+        assertRefused(Code.INVALID, () -> lobby.join("sixteenletters16"));
+        join("Guest");
+        assertRefused(Code.FULL, () -> lobby.join("Third"));
+        lobby.start(host.seat.token());
+        assertRefused(Code.IN_PROGRESS, () -> lobby.join("Third"));
+        assertRefused(Code.NOT_FOUND, () -> service.get("NOPE22"));
+    }
+
+    @Test
+    void codesIgnoreCase() {
+        Player host = create(2);
+        assertSame(lobby, service.get(" " + host.seat.code().toLowerCase() + " "));
+    }
+
+    @Test
+    void failedCreateLeavesNothingBehind() {
+        assertRefused(Code.INVALID, () -> service.create("", settings(2, Visibility.PUBLIC)));
+        assertRefused(Code.INVALID, () -> service.create("Host", settings(7, Visibility.PUBLIC)));
+        assertRefused(Code.INVALID, () -> service.create("Host", null));
+        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "nope", 20, Visibility.PUBLIC)));
+        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "lotr", 15, Visibility.PUBLIC)));
+        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "lotr", 20, null)));
+        assertEquals(0, service.count());
+        assertEquals(0, timers.waiting());
+    }
+
+    @Test
+    void onlyJoinablePublicLobbiesAreListed() {
+        Player host = create(2);
+        assertEquals(List.of(new LobbySummary(host.seat.code(), "Host", 1, 2, "Lord of the Rings", 20)), service.joinable());
+        lobby.changeSettings(host.seat.token(), settings(2, Visibility.PRIVATE));
+        assertEquals(List.of(), service.joinable());
+        lobby.changeSettings(host.seat.token(), settings(3, Visibility.PUBLIC));
+        join("Guest");
+        assertEquals(1, service.joinable().size());
+        lobby.start(host.seat.token());
+        assertEquals(List.of(), service.joinable());
+    }
+
+    // Host
+
+    @Test
+    void onlyTheHostCanChangeSettingsAndStart() {
+        create(3);
+        Player guest = join("Guest");
+        assertRefused(Code.NOT_HOST, () -> lobby.start(guest.seat.token()));
+        assertRefused(Code.NOT_HOST, () -> lobby.changeSettings(guest.seat.token(), settings(2, Visibility.PUBLIC)));
+    }
+
+    @Test
+    void settingsAreCheckedAndLockDuringAGame() {
+        Player host = create(3);
+        assertRefused(Code.INVALID, () -> lobby.start(host.seat.token()));
+        join("B");
+        join("C");
+        assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(), settings(2, Visibility.PUBLIC)));
+        assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(), null));
+        lobby.changeSettings(host.seat.token(), new LobbySettings(4, "lotr", null, Visibility.PRIVATE));
+        assertEquals(4, host.view.settings().players());
+        lobby.start(host.seat.token());
+        assertEquals(200, host.view.game().maxRounds());
+        assertRefused(Code.IN_PROGRESS, () -> lobby.changeSettings(host.seat.token(), settings(4, Visibility.PUBLIC)));
+        assertRefused(Code.IN_PROGRESS, () -> lobby.start(host.seat.token()));
+    }
+
+    @Test
+    void longestWaitingPlayerBecomesHost() {
+        Player host = create(3);
+        Player second = join("Second");
+        Player third = join("Third");
+        lobby.leave(host.seat.token());
+        assertNotNull(host.closedBecause);
+        assertEquals(second.seat.playerId(), third.view.hostId());
+        assertEquals(List.of("Second", "Third"), third.names());
+        assertRefused(Code.NOT_FOUND, () -> lobby.leave(host.seat.token()));
+    }
+
+    // Playing
+
+    @Test
+    void playersOnlySeeTheirOwnCardUntilTheReveal() {
+        Player host = create(2);
+        Player guest = join("Guest");
+        lobby.start(host.seat.token());
+        assertNotNull(host.view.game().yourCard());
+        assertNotEquals(host.view.game().yourCard(), guest.view.game().yourCard());
+        String hostCard = host.view.game().yourCard().name();
+        assertFalse(guest.view.toString().contains(hostCard));
+
+        host.pick();
+        assertTrue(guest.view.game().lastRound().cards().stream().anyMatch(c -> c.card().name().equals(hostCard)));
+    }
+
+    @Test
+    void picksAreOnlyAllowedOnYourTurnAndNotDuringTheReveal() {
+        Player host = create(2);
+        Player guest = join("Guest");
+        assertRefused(Code.NOT_YOUR_TURN, host::pick);
+        lobby.start(host.seat.token());
+        assertRefused(Code.NOT_YOUR_TURN, guest::pick);
+        assertRefused(Code.INVALID, () -> lobby.pick(host.seat.token(), new Selection("speed", Direction.HIGH)));
+        assertRefused(Code.INVALID, () -> lobby.pick(host.seat.token(), new Selection("age", null)));
+        host.pick();
+        assertNull(guest.view.game().currentPlayerId());
+        assertRefused(Code.NOT_YOUR_TURN, host::pick);
+        assertRefused(Code.NOT_YOUR_TURN, guest::pick);
+        timers.advance(REVEAL);
+        assertNotNull(guest.view.game().currentPlayerId());
+        assertEquals(1, guest.view.game().roundsPlayed());
+    }
+
+    @Test
+    void randomPickIsMadeAfterExactlyTwentySeconds() {
+        Player host = create(2);
+        join("Guest");
+        lobby.start(host.seat.token());
+        assertEquals(20_000, host.view.game().turnMillisLeft());
+        timers.advance(Duration.ofMillis(19_999));
+        assertEquals(0, host.view.game().roundsPlayed());
+        timers.advance(Duration.ofMillis(1));
+        assertEquals(1, host.view.game().roundsPlayed());
+        assertTrue(host.view.game().lastRound().timedOut());
+        assertEquals(host.seat.playerId(), host.view.game().lastRound().pickedById());
+    }
+
+    @Test
+    void timerThatWasAlreadyRunningWhenThePlayerPickedDoesNothing() {
+        Player host = create(2);
+        join("Guest");
+        lobby.start(host.seat.token());
+        List<Runnable> lateTimers = timers.pending();
+        host.pick();
+        lateTimers.forEach(Runnable::run);
+        assertEquals(1, host.view.game().roundsPlayed());
+        assertFalse(host.view.game().lastRound().timedOut());
+    }
+
+    @Test
+    void gameLeftAloneFinishesAndCanBeReplayed() {
+        Player host = create(2);
+        Player guest = join("Guest");
+        lobby.start(host.seat.token());
+        timers.advance(Duration.ofSeconds(24 * 20));
+        assertEquals(Phase.FINISHED, guest.view.phase());
+        assertNotNull(guest.view.game().outcome());
+        assertNull(guest.view.game().currentPlayerId());
+        assertNotNull(guest.view.game().lastRound());
+
+        lobby.start(host.seat.token());
+        assertEquals(Phase.PLAYING, guest.view.phase());
+        assertEquals(0, guest.view.game().roundsPlayed());
+        assertNull(guest.view.game().lastRound());
+        assertNull(guest.view.game().outcome());
+    }
+
+    @Test
+    void twoPicksAtOnceOnlyPlayOneRound() throws Exception {
+        for (int i = 0; i < 200; i++) {
+            Player host = create(2);
+            join("Guest");
+            lobby.start(host.seat.token());
+            CountDownLatch go = new CountDownLatch(1);
+            AtomicInteger refused = new AtomicInteger();
+            Runnable pick = () -> {
+                try {
+                    go.await();
+                    host.pick();
+                } catch (LobbyException e) {
+                    refused.incrementAndGet();
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            Thread one = Thread.ofPlatform().start(pick);
+            Thread two = Thread.ofPlatform().start(pick);
+            go.countDown();
+            one.join();
+            two.join();
+            assertEquals(1, refused.get());
+            assertEquals(1, host.view.game().roundsPlayed());
+        }
+    }
+
+    // Disconnecting and leaving
+
+    @Test
+    void playerCanReconnectWithinThirtyFiveSeconds() {
+        Player host = create(3);
+        Player guest = join("Guest");
+        join("Third");
+        lobby.start(host.seat.token());
+        guest.disconnect();
+        assertFalse(host.view.players().get(1).connected());
+        seconds(timers, 34);
+        assertEquals(3, host.view.players().size());
+
+        Player back = new Player(guest.seat);
+        assertEquals(guest.seat.playerId(), back.view.you());
+        assertNotNull(back.view.game().yourCard());
+        seconds(timers, 60);
+        assertEquals(3, host.view.players().size());
+    }
+
+    @Test
+    void playerIsDroppedAfterThirtyFiveSecondsAndTheirCardsLeavePlay() {
+        Player host = create(3);
+        Player guest = join("Guest");
+        join("Third");
+        lobby.start(host.seat.token());
+        guest.disconnect();
+        seconds(timers, 36);
+        assertEquals(List.of("Host", "Third"), host.names());
+        assertEquals(Phase.PLAYING, host.view.phase());
+        int inPlay = host.view.players().stream().mapToInt(LobbyView.PlayerView::cards).sum() + host.view.game().pile();
+        assertTrue(inPlay < 31, "still in play: " + inPlay);
+        assertRefused(Code.NOT_FOUND, () -> new Player(guest.seat));
+    }
+
+    @Test
+    void someoneWhoNeverConnectsIsDropped() {
+        Player host = create(3);
+        lobby.join("Ghost");
+        assertEquals(2, host.view.players().size());
+        seconds(timers, 36);
+        assertEquals(List.of("Host"), host.names());
+    }
+
+    @Test
+    void secondTabReplacesTheFirst() {
+        Player host = create(2);
+        Player newTab = new Player(host.seat);
+        assertNotNull(host.closedBecause);
+        host.disconnect(); //the old tab closing must not disconnect the new one
+        seconds(timers, 60);
+        assertTrue(newTab.view.players().get(0).connected());
+        assertEquals(1, service.count());
+    }
+
+    @Test
+    void leavingOnYourTurnPassesItOnWithANewTimer() {
+        Player host = create(3);
+        Player second = join("Second");
+        join("Third");
+        lobby.start(host.seat.token());
+        seconds(timers, 15);
+        lobby.leave(host.seat.token());
+        assertTrue(second.myTurn());
+        assertEquals(0, second.view.game().roundsPlayed());
+        seconds(timers, 19);
+        assertEquals(0, second.view.game().roundsPlayed());
+        seconds(timers, 1);
+        assertEquals(1, second.view.game().roundsPlayed());
+    }
+
+    @Test
+    void leavingOnSomeoneElsesTurnDoesNotRestartTheirTimer() {
+        Player host = create(3);
+        Player second = join("Second");
+        join("Third");
+        lobby.start(host.seat.token());
+        seconds(timers, 15);
+        lobby.leave(second.seat.token());
+        assertTrue(host.myTurn());
+        assertEquals(5_000, host.view.game().turnMillisLeft());
+    }
+
+    @Test
+    void lastPlayerLeftWinsAndCanWaitForSomeoneNew() {
+        Player host = create(2);
+        Player guest = join("Guest");
+        lobby.start(host.seat.token());
+        lobby.leave(guest.seat.token());
+        assertEquals(Phase.FINISHED, host.view.phase());
+        assertEquals(new LobbyView.OutcomeView(Outcome.Reason.LAST_PLAYER_LEFT, host.seat.playerId(), "Host"),
+                host.view.game().outcome());
+        join("New");
+        lobby.start(host.seat.token());
+        assertEquals(Phase.PLAYING, host.view.phase());
+    }
+
+    // Closing
+
+    @Test
+    void lobbyClosesWhenEveryoneHasGone() {
+        Player host = create(2);
+        Player guest = join("Guest");
+        lobby.start(host.seat.token());
+        lobby.leave(host.seat.token());
+        guest.disconnect();
+        seconds(timers, 36);
+        assertEquals(0, service.count());
+        assertEquals(0, timers.waiting());
+        assertRefused(Code.NOT_FOUND, () -> lobby.join("Late"));
+    }
+
+    @Test
+    void unusedLobbyClosesButNotDuringAGame() {
+        Player host = create(2);
+        timers.advance(Duration.ofMinutes(14));
+        lobby.changeSettings(host.seat.token(), new LobbySettings(2, "lotr", null, Visibility.PUBLIC));
+        timers.advance(Duration.ofMinutes(14));
+        Player guest = join("Guest");
+        lobby.start(host.seat.token());
+        timers.advance(Duration.ofMinutes(5));
+        assertEquals(1, service.count());
+        timers.advance(Duration.ofMinutes(200 * 24 / 60 + 16));
+        assertEquals(0, service.count());
+        assertNotNull(guest.closedBecause);
+        assertEquals(0, timers.waiting());
+    }
+}

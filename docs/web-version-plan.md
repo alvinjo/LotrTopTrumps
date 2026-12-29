@@ -36,6 +36,8 @@ New:
   20 second timer applies and a random pick is made for them.
 - Leaving on purpose drops the player straight away.
 - A dropped player's cards are removed from play. Cards already in the pile stay there.
+- After each round the cards are shown for 4 seconds before the next turn's timer starts.
+- Two players in the same lobby can't use the same name.
 - If the last cards tie and nobody has any left, the game is a draw.
 
 ## Host settings
@@ -48,7 +50,8 @@ New:
 | Visibility | Public or private | Private |
 
 "None" still ends at 200 rounds, so a game can't run forever. Settings lock when the game starts.
-If the host leaves, the longest-waiting player becomes host.
+If the host leaves, the longest-waiting player becomes host. The host can start with 2 or more
+players, even if the lobby isn't full. Lobbies unused for 15 minutes outside a game are closed.
 
 ## Architecture
 
@@ -71,13 +74,24 @@ Browser (React)  -- HTTP: lobby list, create, upload deck -->  Spring Boot
 
 ### Messages
 
+Listing, creating and joining lobbies are HTTP requests:
+
+| Request | What it does |
+|---|---|
+| `GET /api/decks` | built-in decks |
+| `GET /api/lobbies` | public lobbies with room |
+| `POST /api/lobbies` | create a lobby, returns a seat (code, player id, token) |
+| `POST /api/lobbies/{code}/players` | join a lobby, returns a seat |
+
+Everything else goes over the WebSocket at `/ws`:
+
 | Browser to server | Server to browser |
 |---|---|
-| join, reconnect, leave | lobby state (players, settings, host) |
-| change settings, start, rematch | round started (your card, whose turn, deadline) |
-| pick attribute and high/low | round result (all cards, winner, new counts) |
-| | player disconnected, returned or dropped |
-| | game over, error |
+| `connect` (lobby code and token), also used to reconnect | `state`: everything this player may see, sent after every change |
+| `settings`, `start` (also a rematch) | `error`: why something was refused |
+| `pick` (attribute and direction), `leave` | |
+
+The server closes a socket with code 4000 when the browser should not reconnect.
 
 The server checks every message: is it this player's turn, is the attribute in the deck, is the
 sender the host. After a reconnect it sends the full current state.

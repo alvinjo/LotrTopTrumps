@@ -14,4 +14,6 @@ Alternatively use netcat (unix) from the terminal `nc localhost 8888`
 Decks are JSON files in `src/main/resources/decks`. Each one lists its own attributes, and every card needs a whole number for each of them.
 
 # Web version
+The server for the web version is `toptrumps.Application`, or `mvn spring-boot:run`. It runs on port 8080 and has no pages yet.
+
 See the [plan](/docs/web-version-plan.md).

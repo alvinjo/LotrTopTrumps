@@ -203,6 +203,10 @@ public class Game {
         return pile.size();
     }
 
+    public int roundLimit() {
+        return roundLimit;
+    }
+
     public int roundsPlayed() {
         return roundsPlayed;
     }
