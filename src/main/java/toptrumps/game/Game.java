@@ -214,6 +214,10 @@ public class Game {
         return pile.size();
     }
 
+    public Deck deck() {
+        return deck;
+    }
+
     public int roundLimit() {
         return roundLimit;
     }

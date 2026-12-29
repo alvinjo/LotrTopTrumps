@@ -21,8 +21,10 @@ export function PlayingCard({ card, attributes, allowLow, onPick }: Props) {
           const { value, unit } = formatStat(card, a)
           return (
             <li key={a.id}>
-              <span className="label">{a.label}</span>
-              <span className="value">{value}{unit && <small> {unit}</small>}</span>
+              <span className="stat">
+                <span>{a.label}</span>
+                <span className="value">{value}{unit && <small> {unit}</small>}</span>
+              </span>
               {onPick && (
                 <span className="picks">
                   <button onClick={() => onPick(a.id, 'HIGH')} aria-label={`${a.label}, highest wins`}>

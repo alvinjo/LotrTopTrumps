@@ -60,7 +60,7 @@ export function GameScreen({ state, game, timerEnds, canAct, send }: Props) {
             {timerEnds !== null && <Countdown ends={timerEnds} />}
           </div>
           {game.yourCard
-            ? <PlayingCard key={`${game.roundsPlayed}`} card={game.yourCard} attributes={state.deck.attributes}
+            ? <PlayingCard key={`${game.roundsPlayed}`} card={game.yourCard} attributes={game.attributes}
                 allowLow={state.settings.allowLow} onPick={myTurn && canAct && !sent ? pick : undefined} />
             : <p className="panel">You're out of cards. Stay and watch how it ends.</p>}
         </>

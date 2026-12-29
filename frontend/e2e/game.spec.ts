@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 
 async function newPlayer(browser: Browser, options = {}): Promise<Page> {
   return (await browser.newContext(options)).newPage()
@@ -100,6 +101,76 @@ test('everyone has to continue after a round, and low can be turned off', async 
   await bob.getByRole('button', { name: 'Continue' }).click()
   await expect(alice.getByText('Round 2 of 20')).toBeVisible()
   await expect(alice.getByRole('timer')).toBeVisible()
+})
+
+test('the host can upload a deck, look through it and play with it', async ({ browser }) => {
+  const alice = await newPlayer(browser)
+  const bob = await newPlayer(browser)
+  await join(bob, await create(alice, 'Alice'), 'Bob')
+  const upload = (json: string) => alice.getByLabel('Deck file')
+    .setInputFiles({ name: 'deck.json', mimeType: 'application/json', buffer: Buffer.from(json) })
+
+  await upload('{"name": "Broken"}')
+  await expect(alice.getByText('The deck needs a list of cards')).toBeVisible()
+  await upload(' '.repeat(300 * 1024))
+  await expect(alice.getByText('bigger than 256 KB')).toBeVisible()
+
+  const [download] = await Promise.all([
+    alice.waitForEvent('download'), alice.getByRole('link', { name: 'Download an example' }).click()])
+  await alice.getByLabel('Deck file').setInputFiles({
+    name: 'example.json', mimeType: 'application/json', buffer: await readFile(await download.path()) })
+  await expect(alice.getByRole('combobox', { name: /^Deck/ })).toHaveValue('uploaded')
+  await expect(alice.getByText("That deck can't be used")).toBeHidden()
+
+  await bob.getByText('See all 12 cards').click()
+  await expect(bob.getByRole('row', { name: /Blue whale/ })).toContainText(`90'0"`)
+  await expect(bob.getByRole('button', { name: 'Upload your own deck' })).toHaveCount(0)
+  await expect(alice.locator('option', { hasText: 'listed publicly' })).toBeDisabled()
+
+  await alice.getByRole('button', { name: 'Start game' }).click()
+  await alice.getByRole('button', { name: 'Top speed, highest wins' }).click()
+  await expect(bob.getByText('Alice picked top speed, highest wins.')).toBeVisible()
+})
+
+test('a deck cannot be uploaded to a public lobby', async ({ browser }) => {
+  const alice = await newPlayer(browser)
+  await create(alice, 'Alice')
+  await alice.getByLabel('Who can join').selectOption('PUBLIC')
+  await expect(alice.getByRole('button', { name: 'Upload your own deck' })).toBeDisabled()
+  await expect(alice.getByText('Only for private lobbies')).toBeVisible()
+})
+
+test('the longest possible deck text fits a small phone', async ({ browser }, info) => {
+  const phone = { viewport: { width: 320, height: 640 }, deviceScaleFactor: 2 }
+  const alice = await newPlayer(browser, phone)
+  const bob = await newPlayer(browser, phone)
+  await join(bob, await create(alice, 'Alice'), 'Bob')
+  const long = (length: number, end: string | number) => `${'W'.repeat(length - String(end).length)}${end}`
+  const attributes = Array.from({ length: 8 }, (_, i) => ({ id: `a${i}`, label: long(20, i), unit: long(10, i) }))
+  const cards = Array.from({ length: 12 }, (_, i) => ({
+    name: long(40, i), group: long(30, i),
+    stats: Object.fromEntries(attributes.map(a => [a.id, 999_999_999 - i])),
+  }))
+  await alice.getByLabel('Deck file').setInputFiles({
+    name: 'long.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ name: long(40, ''), attributes, cards })),
+  })
+  await alice.getByText('See all 12 cards').click()
+  await expect(alice.getByRole('row')).toHaveCount(13)
+  await expectToFit(alice)
+  await alice.screenshot({ path: info.outputPath('lobby.png'), fullPage: true })
+  await alice.getByRole('button', { name: 'Start game' }).click()
+  await expect(alice.getByText('Your turn')).toBeVisible()
+  await expectToFit(alice)
+  await alice.waitForTimeout(300)
+  await alice.screenshot({ path: info.outputPath('turn.png'), fullPage: true })
+  await alice.getByRole('button', { name: /highest wins/ }).first().click()
+  await expect(alice.getByRole('button', { name: 'Continue' })).toBeVisible()
+  await expectToFit(alice)
+  await alice.waitForTimeout(300)
+  const numberHeight = await alice.getByText(/^999,999,\d+$/).first().evaluate(e => e.getBoundingClientRect().height)
+  expect(numberHeight, 'the number is on one line').toBeLessThan(40)
+  await alice.screenshot({ path: info.outputPath('reveal.png'), fullPage: true })
 })
 
 test('someone who disappears is dropped and the other player wins', async ({ browser }) => {

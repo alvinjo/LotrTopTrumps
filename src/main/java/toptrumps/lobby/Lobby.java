@@ -44,6 +44,8 @@ public class Lobby {
     private String hostId;
     private LobbySettings settings;
     private Deck deck;
+    private Deck uploadedDeck; //null until the host uploads one
+    private int deckVersion = 0;
     private Phase phase = Phase.WAITING;
     private boolean closed = false;
 
@@ -133,10 +135,51 @@ public class Lobby {
         if (newSettings.players() < members.size()) {
             throw new LobbyException(Code.INVALID, "There are already " + members.size() + " players in the lobby");
         }
-        deck = decks.get(newSettings.deckId());
+        useDeck(deckFor(newSettings));
         settings = newSettings;
         restartIdleTimer();
         broadcast();
+    }
+
+    /** Lets a deck be refused before the work of reading it. */
+    public synchronized void checkCanUpload(String token) {
+        checkHostBetweenGames(token);
+        if (settings.visibility() != Visibility.PRIVATE) {
+            throw new LobbyException(Code.INVALID, "Uploaded decks can only be used in private lobbies");
+        }
+    }
+
+    /** Replaces any earlier upload and switches to it. */
+    public synchronized void uploadDeck(String token, Deck newDeck) {
+        checkCanUpload(token);
+        uploadedDeck = newDeck;
+        useDeck(newDeck);
+        settings = settings.withUploadedDeck();
+        restartIdleTimer();
+        broadcast();
+    }
+
+    /** Every card in the chosen deck, for anyone in the lobby to look through. */
+    public synchronized Deck deck(String token) {
+        member(token);
+        return deck;
+    }
+
+    private Deck deckFor(LobbySettings newSettings) {
+        if (!LobbySettings.UPLOADED_DECK.equals(newSettings.deckId())) {
+            return decks.get(newSettings.deckId());
+        }
+        if (uploadedDeck == null) {
+            throw new LobbyException(Code.INVALID, "Upload a deck first");
+        }
+        return uploadedDeck;
+    }
+
+    private void useDeck(Deck newDeck) {
+        if (newDeck != deck) {
+            deck = newDeck;
+            deckVersion++;
+        }
     }
 
     /** Starts the first game or a rematch. The lobby doesn't have to be full. */
@@ -343,8 +386,8 @@ public class Lobby {
                         game == null ? 0 : game.cardCount(m.id)))
                 .toList();
         return new LobbyView("state", code, phase, viewer.id, hostId, settings,
-                new LobbyView.DeckView(deck.name(), deck.attributes(), deck.cards().size()),
-                players, game == null ? null : gameFor(viewer));
+                new LobbyView.DeckView(deckVersion, deck.name(), deck.attributes(), deck.cards().size()),
+                uploadedDeck == null ? null : uploadedDeck.name(), players, game == null ? null : gameFor(viewer));
     }
 
     private LobbyView.GameView gameFor(Member viewer) {
@@ -352,7 +395,7 @@ public class Lobby {
         LobbyView.OutcomeView outcome = playing ? null : game.outcome()
                 .map(o -> new LobbyView.OutcomeView(o.reason(), o.winner().orElse(null), standings()))
                 .orElse(null);
-        return new LobbyView.GameView(game.roundsPlayed(), game.roundLimit(),
+        return new LobbyView.GameView(game.deck().attributes(), game.roundsPlayed(), game.roundLimit(),
                 picking ? game.currentPlayer().orElse(null) : null,
                 isRevealing() ? waitingFor() : List.of(),
                 playing ? Math.max(0, gameTimerEnds - timers.nowMillis()) : null,

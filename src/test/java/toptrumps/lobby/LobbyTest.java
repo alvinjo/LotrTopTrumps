@@ -2,6 +2,9 @@ package toptrumps.lobby;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import toptrumps.deck.Attribute;
+import toptrumps.deck.Card;
+import toptrumps.deck.Deck;
 import toptrumps.game.Direction;
 import toptrumps.game.Outcome;
 import toptrumps.game.Selection;
@@ -10,8 +13,10 @@ import toptrumps.lobby.LobbyException.Code;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -183,6 +188,55 @@ class LobbyTest {
         assertEquals(second.seat.playerId(), third.view.hostId());
         assertEquals(List.of("Second", "Third"), third.names());
         assertRefused(Code.NOT_FOUND, () -> lobby.leave(host.seat.token()));
+    }
+
+    // Uploaded decks
+
+    private static Deck smallDeck(String name) {
+        List<Card> cards = IntStream.range(0, 12).mapToObj(i -> new Card(name + i, null, Map.of("power", i))).toList();
+        return new Deck(name, List.of(new Attribute("power", "Power", null)), cards);
+    }
+
+    @Test
+    void uploadedDeckIsUsedAndCanBeSwappedBack() {
+        Player host = create(2);
+        Player guest = join("Guest");
+        lobby.changeSettings(host.seat.token(), settings(2, Visibility.PRIVATE));
+        lobby.uploadDeck(host.seat.token(), smallDeck("Mine"));
+        assertEquals("Mine", guest.view.deck().name());
+        assertEquals("uploaded", guest.view.settings().deckId());
+        assertEquals(12, lobby.deck(guest.seat.token()).cards().size());
+        int version = guest.view.deck().version();
+        lobby.uploadDeck(host.seat.token(), smallDeck("Mine"));
+        assertNotEquals(version, guest.view.deck().version());
+
+        lobby.start(host.seat.token());
+        lobby.pick(host.seat.token(), new Selection("power", Direction.HIGH));
+        assertRefused(Code.IN_PROGRESS, () -> lobby.uploadDeck(host.seat.token(), smallDeck("Late")));
+        timers.advance(Duration.ofSeconds(50 * 20));
+        assertEquals(Phase.FINISHED, host.view.phase());
+
+        lobby.changeSettings(host.seat.token(), settings(2, Visibility.PRIVATE));
+        assertEquals("Lord of the Rings", guest.view.deck().name());
+        assertEquals("Mine", guest.view.uploadedDeck());
+        assertEquals("power", guest.view.game().attributes().get(0).id()); //the results still make sense
+    }
+
+    @Test
+    void uploadsAreOnlyForTheHostOfAPrivateLobby() {
+        Player host = create(2);
+        Player guest = join("Guest");
+        LobbySettings uploaded = new LobbySettings(2, "uploaded", 20, Visibility.PRIVATE, true);
+        assertRefused(Code.INVALID, () -> lobby.uploadDeck(host.seat.token(), smallDeck("Mine")));
+        assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(), uploaded));
+        lobby.changeSettings(host.seat.token(), settings(2, Visibility.PRIVATE));
+        assertRefused(Code.NOT_HOST, () -> lobby.uploadDeck(guest.seat.token(), smallDeck("Mine")));
+        assertRefused(Code.NOT_FOUND, () -> lobby.deck("guess"));
+        lobby.uploadDeck(host.seat.token(), smallDeck("Mine"));
+        assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(),
+                new LobbySettings(2, "uploaded", 20, Visibility.PUBLIC, true)));
+        assertEquals(Visibility.PRIVATE, host.view.settings().visibility());
+        assertRefused(Code.INVALID, () -> service.create("Host", uploaded));
     }
 
     // Playing

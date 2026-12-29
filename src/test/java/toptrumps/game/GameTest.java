@@ -6,7 +6,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import toptrumps.deck.Attribute;
 import toptrumps.deck.Card;
 import toptrumps.deck.Deck;
-import toptrumps.deck.DeckLoader;
+import toptrumps.deck.DeckReader;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -203,7 +203,7 @@ class GameTest {
 
     @Test
     void badSetupsAreRefused() {
-        Deck deck = DeckLoader.builtIn("lotr");
+        Deck deck = DeckReader.builtIn("lotr");
         Random random = new Random(1);
         assertThrows(IllegalArgumentException.class, () -> new Game(deck, List.of(), 20, true, random));
         assertThrows(IllegalArgumentException.class, () -> new Game(deck, List.of("a"), 20, true, random));
@@ -219,7 +219,7 @@ class GameTest {
     @ParameterizedTest
     @ValueSource(ints = {2, 3, 4, 5, 6})
     void simulatedGamesFinishWithEveryCardAccountedFor(int players) {
-        Deck deck = DeckLoader.builtIn("lotr");
+        Deck deck = DeckReader.builtIn("lotr");
         List<String> ids = List.of("a", "b", "c", "d", "e", "f").subList(0, players);
         for (int seed = 0; seed < 1000; seed++) {
             Random random = new Random(seed);

@@ -8,20 +8,27 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import toptrumps.deck.Attribute;
+import toptrumps.deck.Deck;
+import toptrumps.deck.DeckReader;
+import toptrumps.deck.InvalidDeckException;
 import toptrumps.lobby.DeckCatalog;
+import toptrumps.lobby.Lobby;
 import toptrumps.lobby.LobbyException;
 import toptrumps.lobby.LobbyService;
 import toptrumps.lobby.LobbySettings;
 import toptrumps.lobby.LobbySummary;
 import toptrumps.lobby.Seat;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 
-/** Finding, creating and joining lobbies. Everything after that goes over the WebSocket. */
+/** Finding, creating and joining lobbies, and their decks. Everything else goes over the WebSocket. */
 @RestController
 @RequestMapping("/api")
 class LobbyController {
@@ -34,6 +41,8 @@ class LobbyController {
 
     record DeckSummary(String id, String name, List<Attribute> attributes, int cards) {
     }
+
+    private static final String TOKEN = "X-Player-Token";
 
     private final LobbyService lobbies;
     private final DeckCatalog decks;
@@ -66,6 +75,27 @@ class LobbyController {
     @ResponseStatus(HttpStatus.CREATED)
     Seat join(@PathVariable String code, @RequestBody JoinRequest request) {
         return lobbies.get(code).join(request.name());
+    }
+
+    @GetMapping("/lobbies/{code}/deck")
+    Deck deck(@PathVariable String code, @RequestHeader(TOKEN) String token) {
+        return lobbies.get(code).deck(token);
+    }
+
+    /** The body is the deck file itself. It is read by hand so that huge files can be cut short. */
+    @PostMapping("/lobbies/{code}/deck")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void uploadDeck(@PathVariable String code, @RequestHeader(TOKEN) String token, InputStream body)
+            throws IOException {
+        Lobby lobby = lobbies.get(code);
+        lobby.checkCanUpload(token);
+        lobby.uploadDeck(token, DeckReader.read(body.readNBytes(DeckReader.MAX_BYTES + 1)));
+    }
+
+    @ExceptionHandler
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    ErrorMessage badDeck(InvalidDeckException e) {
+        return ErrorMessage.of(e);
     }
 
     @ExceptionHandler

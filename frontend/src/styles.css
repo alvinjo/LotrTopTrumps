@@ -24,7 +24,8 @@ ul, ol { list-style: none; }
 h1 { font-size: 1.6rem; line-height: 1.15; font-weight: 750; text-wrap: balance; }
 h2 { font-size: 1.2rem; line-height: 1.2; font-weight: 700; }
 strong { font-weight: 650; }
-h1, h2, strong { overflow-wrap: anywhere; } /* names can be long */
+main { overflow-wrap: anywhere; } /* names and uploaded decks can have very long words */
+button { overflow-wrap: normal; }
 .muted { color: var(--muted); }
 .code { letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
 
@@ -64,6 +65,19 @@ button.primary:focus-visible { outline-color: var(--text); }
 .seats .empty { background: none; border: 1px dashed var(--line); color: var(--muted); }
 .settings { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; }
 
+.upload { display: grid; gap: 0.6rem; }
+.upload .actions { justify-content: start; align-items: center; }
+.message ul { font-weight: 450; margin-top: 0.3rem; display: grid; gap: 0.25rem; }
+
+a { color: inherit; text-underline-offset: 0.2em; }
+summary { cursor: pointer; font-weight: 600; padding: 0.5rem 0; }
+.table { max-height: 20rem; overflow: auto; border-radius: 0.55rem; background: var(--table); }
+table { border-collapse: collapse; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 0.4rem 0.7rem; text-align: right; white-space: nowrap; }
+th:first-child { text-align: left; min-width: 9rem; white-space: normal; }
+thead th { position: sticky; top: 0; background: var(--table); color: var(--muted); }
+tbody th { font-weight: 600; }
+
 /* Game */
 .game, .results { justify-items: center; text-align: center; }
 .facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1.5rem; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -80,9 +94,11 @@ button.primary:focus-visible { outline-color: var(--text); }
 .card header { background: var(--gold); border-radius: 0.75rem; padding: 0.9rem 1rem; }
 .card h2 { font-size: 1.5rem; }
 .card ul { padding: 0.35rem 0.6rem; }
-.card li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.7rem; align-items: center; min-height: 3.3rem; }
+.card li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.7rem; align-items: center; min-height: 3.3rem; }
+/* The value drops below its label if they don't both fit */
+.card .stat { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: 0.7rem; line-height: 1.2; }
 .card li + li { border-top: 1px solid #1b262326; }
-.value { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.value { margin-left: auto; font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
 .value small { font-size: 0.85rem; font-weight: 450; color: var(--ink-soft); }
 .picks { display: flex; gap: 0.35rem; }
 .picks button { border-color: var(--ink); padding: 0.2rem 0.7rem; }
@@ -90,11 +106,12 @@ button.primary:focus-visible { outline-color: var(--text); }
 .picks button:focus-visible { outline-color: var(--ink); }
 
 .reveal { width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.7rem; }
-.reveal li { flex: 1 1 7rem; max-width: 9.5rem; display: grid; grid-template-rows: auto 1fr auto auto; background: var(--card); color: var(--ink); border-radius: 0.9rem; padding: 0.8rem 0.6rem; line-height: 1.2; border: 4px solid transparent; animation: deal 0.25s ease-out; }
+.reveal li { flex: 1 1 7rem; max-width: 9.5rem; display: grid; grid-template-rows: auto 1fr auto auto; background: var(--card); color: var(--ink); border-radius: 0.9rem; padding: 0.8rem 0.35rem; line-height: 1.2; border: 4px solid transparent; animation: deal 0.25s ease-out; }
 .reveal .won { border-color: var(--gold); }
 .reveal .who, .reveal .stat { color: var(--ink-soft); font-size: 0.95rem; }
 .reveal strong { padding: 0.3rem 0 0.6rem; }
 .reveal .big { font-size: 1.7rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.reveal .long { font-size: 1.1rem; line-height: 2.15rem; } /* big numbers stay on one line */
 
 .continue { display: grid; justify-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
 .continue button { min-width: 12rem; }

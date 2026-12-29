@@ -2,7 +2,7 @@ package toptrumps.lobby;
 
 import org.springframework.stereotype.Component;
 import toptrumps.deck.Deck;
-import toptrumps.deck.DeckLoader;
+import toptrumps.deck.DeckReader;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -17,7 +17,7 @@ public class DeckCatalog {
     private final Map<String, Deck> decks = new LinkedHashMap<>();
 
     public DeckCatalog() {
-        IDS.forEach(id -> decks.put(id, DeckLoader.builtIn(id)));
+        IDS.forEach(id -> decks.put(id, DeckReader.builtIn(id)));
     }
 
     public Map<String, Deck> all() {

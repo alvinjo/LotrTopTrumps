@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { getDecks } from './api'
-import type { ClientMessage, DeckSummary, LobbySettings, LobbyState } from './types'
+import { DeckPreview } from './DeckPreview'
+import { DeckUpload } from './DeckUpload'
+import type { ClientMessage, DeckSummary, LobbySettings, LobbyState, Seat } from './types'
+
+const UPLOADED_DECK = 'uploaded'
 
 interface Props {
+  seat: Seat
   state: LobbyState
   canAct: boolean
   send: (message: ClientMessage) => void
 }
 
-export function LobbyScreen({ state, canAct, send }: Props) {
+export function LobbyScreen({ seat, state, canAct, send }: Props) {
   const isHost = state.you === state.hostId
   const host = state.players.find(p => p.id === state.hostId)
   const emptySeats = Math.max(0, state.settings.players - state.players.length)
@@ -38,8 +43,10 @@ export function LobbyScreen({ state, canAct, send }: Props) {
         <Settings state={state} disabled={!isHost || !canAct}
           onChange={settings => send({ type: 'settings', settings })} />
         <p className="muted">
-          {state.deck.cards} cards, comparing {state.deck.attributes.map(a => a.label.toLowerCase()).join(', ')}.
+          Comparing {state.deck.attributes.map(a => a.label.toLowerCase()).join(', ')}.
         </p>
+        <DeckPreview seat={seat} summary={state.deck} />
+        {isHost && <DeckUpload seat={seat} isPublic={state.settings.visibility === 'PUBLIC'} disabled={!canAct} />}
         {isHost ? (
           <>
             <button className="primary" disabled={!canAct || !enough} onClick={() => send({ type: 'start' })}>
@@ -74,8 +81,11 @@ function Settings({ state, disabled, onChange }: {
       <label className="field">
         Deck
         <select value={settings.deckId} onChange={e => change({ deckId: e.target.value })}>
-          {decks.length === 0 && <option value={settings.deckId}>{state.deck.name}</option>}
+          {decks.length === 0 && settings.deckId !== UPLOADED_DECK &&
+            <option value={settings.deckId}>{state.deck.name}</option>}
           {decks.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+          {state.uploadedDeck !== null &&
+            <option value={UPLOADED_DECK} disabled={settings.visibility === 'PUBLIC'}>{state.uploadedDeck}</option>}
         </select>
       </label>
       <label className="field">
@@ -99,7 +109,7 @@ function Settings({ state, disabled, onChange }: {
         <select value={settings.visibility}
           onChange={e => change({ visibility: e.target.value as LobbySettings['visibility'] })}>
           <option value="PRIVATE">Anyone with the link</option>
-          <option value="PUBLIC">Anyone, listed publicly</option>
+          <option value="PUBLIC" disabled={settings.deckId === UPLOADED_DECK}>Anyone, listed publicly</option>
         </select>
       </label>
     </fieldset>

@@ -84,6 +84,8 @@ Listing, creating and joining lobbies are HTTP requests:
 | `GET /api/lobbies` | public lobbies with room |
 | `POST /api/lobbies` | create a lobby, returns a seat (code, player id, token) |
 | `POST /api/lobbies/{code}/players` | join a lobby, returns a seat |
+| `GET /api/lobbies/{code}/deck` | every card in the lobby's deck (needs the token) |
+| `POST /api/lobbies/{code}/deck` | upload a deck (host only, needs the token) |
 
 Everything else goes over the WebSocket at `/ws`:
 
@@ -114,7 +116,7 @@ sender the host. After a reconnect it sends the full current state.
 
 A unit of `inches` is shown as feet and inches, such as 5'9".
 
-Upload limits: 256 KB, 2 to 8 attributes, 12 to 100 cards, whole-number stats, unique card names of
+Upload limits: 256 KB, 2 to 8 attributes, 12 to 100 cards, whole-number stats from 0 to 999,999,999, unique card names of
 up to 40 characters, and a value for every attribute on every card. Errors name the card and field.
 
 ## Screens
@@ -147,7 +149,7 @@ All of them must work on phones and with a keyboard.
 - **Done when:** a browser test plays a full game with two players, including a refresh mid-game.
   It can be played with friends from here.
 
-### 4. Deck uploads
+### 4. Deck uploads (done)
 - Upload, checks, preview, a downloadable example, and private lobbies only.
 - **Done when:** valid decks play through, and broken, oversized or hostile files are refused with
   a clear message.

@@ -48,6 +48,8 @@ export interface Outcome {
 }
 
 export interface Game {
+  /** Of the deck being played, as the host may have chosen another since. */
+  attributes: Attribute[]
   roundsPlayed: number
   maxRounds: number
   currentPlayerId: string | null
@@ -66,7 +68,9 @@ export interface LobbyState {
   you: string
   hostId: string
   settings: LobbySettings
-  deck: { name: string; attributes: Attribute[]; cards: number }
+  /** The version changes whenever the cards might have. */
+  deck: { version: number; name: string; attributes: Attribute[]; cards: number }
+  uploadedDeck: string | null
   players: Player[]
   game: Game | null
 }
@@ -84,6 +88,12 @@ export interface LobbySummary {
   maxPlayers: number
   deck: string
   roundLimit: number | null
+}
+
+export interface Deck {
+  name: string
+  attributes: Attribute[]
+  cards: Card[]
 }
 
 export interface DeckSummary {

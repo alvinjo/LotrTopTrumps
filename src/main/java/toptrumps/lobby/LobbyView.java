@@ -10,11 +10,14 @@ import java.util.List;
 /**
  * Everything one player is allowed to see. A new one is sent after every change, so a browser that
  * reconnects needs nothing else to catch up.
+ *
+ * @param uploadedDeck the name of the deck the host has uploaded, even if it isn't chosen, or null
  */
 public record LobbyView(String type, String code, Lobby.Phase phase, String you, String hostId,
-                        LobbySettings settings, DeckView deck, List<PlayerView> players, GameView game) {
+                        LobbySettings settings, DeckView deck, String uploadedDeck, List<PlayerView> players, GameView game) {
 
-    public record DeckView(String name, List<Attribute> attributes, int cards) {
+    /** @param version changes whenever the cards might have */
+    public record DeckView(int version, String name, List<Attribute> attributes, int cards) {
     }
 
     /** @param inGame false if they are out of the current game or joined after it */
@@ -24,6 +27,7 @@ public record LobbyView(String type, String code, Lobby.Phase phase, String you,
     /**
      * The current game, or the last one once it has finished. Null before the first game.
      *
+     * @param attributes      of the deck being played, as the host may have chosen another since
      * @param currentPlayerId null while a round's cards are being shown and once the game is over
      * @param waitingForIds   who still has to press continue while a round's cards are being shown
      * @param millisLeft      until a random pick is made or the game continues by itself, or null once
@@ -32,7 +36,7 @@ public record LobbyView(String type, String code, Lobby.Phase phase, String you,
      * @param lastRound       null in the first round
      * @param outcome         null until the game is over
      */
-    public record GameView(int roundsPlayed, int maxRounds, String currentPlayerId, List<String> waitingForIds,
+    public record GameView(List<Attribute> attributes, int roundsPlayed, int maxRounds, String currentPlayerId, List<String> waitingForIds,
                            Long millisLeft, Card yourCard, int pile, RoundView lastRound, OutcomeView outcome) {
     }
 

@@ -3,7 +3,7 @@ import type { LobbyState, Round } from './types'
 
 /** Everyone's cards from a round, compared on the stat that was picked. */
 export function RoundCards({ state, round }: { state: LobbyState; round: Round }) {
-  const attribute = state.deck.attributes.find(a => a.id === round.selection.attributeId)
+  const attribute = state.game?.attributes.find(a => a.id === round.selection.attributeId)
   return (
     <ul className="reveal">
       {attribute && round.cards.map(({ playerId, name, card }) => {
@@ -12,7 +12,7 @@ export function RoundCards({ state, round }: { state: LobbyState; round: Round }
           <li key={playerId} className={playerId === round.winnerId ? 'won' : ''}>
             <span className="who">{playerId === state.you ? 'You' : name}</span>
             <strong>{card.name}</strong>
-            <span className="big">{value}</span>
+            <span className={value.length > 7 ? 'big long' : 'big'}>{value}</span>
             <span className="stat">{unit ?? attribute.label}</span>
           </li>
         )
@@ -23,7 +23,7 @@ export function RoundCards({ state, round }: { state: LobbyState; round: Round }
 
 export function describeRound(state: LobbyState, round: Round): { title: string; detail: string } {
   const nameOf = (id: string) => round.cards.find(c => c.playerId === id)?.name ?? ''
-  const label = state.deck.attributes.find(a => a.id === round.selection.attributeId)?.label ?? ''
+  const label = state.game?.attributes.find(a => a.id === round.selection.attributeId)?.label ?? ''
   const picker = round.pickedById === state.you ? 'You' : nameOf(round.pickedById)
   const rule = round.selection.direction === 'HIGH' ? 'highest wins' : 'lowest wins'
   const pick = round.timedOut

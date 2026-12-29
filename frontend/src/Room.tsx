@@ -36,7 +36,7 @@ export function Room({ seat, onEnded }: { seat: Seat; onEnded: (reason: string) 
     screen = <ResultsScreen state={state} game={state.game} outcome={outcome} canAct={connected} send={send}
       onBackToLobby={() => setLeftResults(true)} />
   } else {
-    screen = <LobbyScreen state={state} canAct={connected} send={send} />
+    screen = <LobbyScreen seat={seat} state={state} canAct={connected} send={send} />
   }
 
   return (

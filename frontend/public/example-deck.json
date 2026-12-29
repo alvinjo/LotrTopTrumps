@@ -1,0 +1,23 @@
+{
+  "name": "Example animals",
+  "attributes": [
+    {"id": "speed", "label": "Top speed", "unit": "mph"},
+    {"id": "weight", "label": "Weight", "unit": "pounds"},
+    {"id": "length", "label": "Length", "unit": "inches"},
+    {"id": "lifespan", "label": "Lifespan", "unit": "years"}
+  ],
+  "cards": [
+    {"name": "Cheetah", "group": "Mammal", "stats": {"speed": 70, "weight": 120, "length": 54, "lifespan": 12}},
+    {"name": "Blue whale", "group": "Mammal", "stats": {"speed": 30, "weight": 300000, "length": 1080, "lifespan": 85}},
+    {"name": "African elephant", "group": "Mammal", "stats": {"speed": 25, "weight": 13000, "length": 288, "lifespan": 65}},
+    {"name": "Ostrich", "group": "Bird", "stats": {"speed": 43, "weight": 280, "length": 72, "lifespan": 40}},
+    {"name": "Peregrine falcon", "group": "Bird", "stats": {"speed": 240, "weight": 2, "length": 18, "lifespan": 15}},
+    {"name": "Giant tortoise", "group": "Reptile", "stats": {"speed": 1, "weight": 550, "length": 48, "lifespan": 120}},
+    {"name": "Saltwater crocodile", "group": "Reptile", "stats": {"speed": 18, "weight": 2000, "length": 204, "lifespan": 70}},
+    {"name": "Great white shark", "group": "Fish", "stats": {"speed": 35, "weight": 4000, "length": 192, "lifespan": 70}},
+    {"name": "Brown bear", "group": "Mammal", "stats": {"speed": 35, "weight": 900, "length": 84, "lifespan": 25}},
+    {"name": "Giraffe", "group": "Mammal", "stats": {"speed": 37, "weight": 2600, "length": 168, "lifespan": 25}},
+    {"name": "Komodo dragon", "group": "Reptile", "stats": {"speed": 12, "weight": 150, "length": 102, "lifespan": 30}},
+    {"name": "Red kangaroo", "group": "Mammal", "stats": {"speed": 35, "weight": 190, "length": 60, "lifespan": 20}}
+  ]
+}

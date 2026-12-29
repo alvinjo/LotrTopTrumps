@@ -20,4 +20,6 @@ Leave the server running and use `npm run dev` in `frontend`. Then open http://l
 # Decks
 Decks are JSON files in `src/main/resources/decks`. Each one lists its own attributes, and every card needs a whole number for each of them. Add the file's name to `DeckCatalog` to make it available.
 
+Hosts can also upload a deck in the same format to a private lobby. It is deleted when the lobby closes. See the [example](/frontend/public/example-deck.json).
+
 See the [plan](/docs/web-version-plan.md) for what's next.

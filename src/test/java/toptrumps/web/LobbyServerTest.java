@@ -14,6 +14,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -193,6 +195,32 @@ class LobbyServerTest {
         JsonNode deck = json.readTree(send("GET", "/api/decks", "").body()).get(0);
         assertEquals("lotr", deck.get("id").asString());
         assertEquals(6, deck.get("attributes").size());
+    }
+
+    private HttpResponse<String> upload(JsonNode seat, String token, byte[] file) throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/lobbies/"
+                        + seat.get("code").asString() + "/deck"))
+                .header("X-Player-Token", token)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(file)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void decksCanBeUploadedAndBadOnesAreExplained() throws Exception {
+        JsonNode host = create("Host", 2, "PRIVATE");
+        String token = host.get("token").asString();
+        byte[] example = Files.readAllBytes(Path.of("frontend/public/example-deck.json"));
+        assertEquals(404, upload(host, "guess", example).statusCode());
+        assertEquals(204, upload(host, token, example).statusCode());
+
+        Browser browser = new Browser(host, false);
+        assertEquals("Example animals", browser.waitForPhase("WAITING").get("deck").get("name").asString());
+
+        HttpResponse<String> bad = upload(host, token, "{\"name\":\"X\"}".getBytes());
+        assertEquals(400, bad.statusCode());
+        assertEquals(2, json.readTree(bad.body()).get("problems").size());
+        HttpResponse<String> tooBig = upload(host, token, new byte[300 * 1024]);
+        assertEquals(400, tooBig.statusCode());
+        assertTrue(tooBig.body().contains("256 KB"));
     }
 
     @Test
