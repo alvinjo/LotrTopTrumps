@@ -9,11 +9,14 @@ import toptrumps.lobby.LobbyException.Code;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
@@ -48,9 +51,10 @@ public class Lobby {
     private Map<String, String> names = Map.of(); //of everyone who started the game
     private LobbyView.RoundView lastRound;
     private boolean picking; //false while a round's cards are being shown
-    private long turnEnds;
+    private final Set<String> readyIds = new HashSet<>(); //who has pressed continue
+    private long gameTimerEnds;
 
-    private final LobbyTimer gameTimer = new LobbyTimer(); //the turn, or the pause after a round
+    private final LobbyTimer gameTimer = new LobbyTimer(); //the turn, or the wait after a round
     private final LobbyTimer idleTimer = new LobbyTimer();
 
     public Lobby(String code, LobbySettings settings, DeckCatalog decks, LobbyTimings timings, Timers timers,
@@ -141,7 +145,8 @@ public class Lobby {
         if (members.size() < Game.MIN_PLAYERS) {
             throw new LobbyException(Code.INVALID, "You need at least " + Game.MIN_PLAYERS + " players");
         }
-        game = new Game(deck, members.stream().map(m -> m.id).toList(), settings.maxRounds(), RANDOM);
+        game = new Game(deck, members.stream().map(m -> m.id).toList(), settings.maxRounds(),
+                settings.allowLow(), RANDOM);
         names = new LinkedHashMap<>();
         members.forEach(m -> names.put(m.id, m.name));
         lastRound = null;
@@ -155,10 +160,23 @@ public class Lobby {
         if (phase != Phase.PLAYING || !picking || !game.currentPlayer().equals(Optional.of(member.id))) {
             throw new LobbyException(Code.NOT_YOUR_TURN, "It isn't your turn to pick");
         }
-        if (selection.direction() == null || !deck.hasAttribute(selection.attributeId())) {
-            throw new LobbyException(Code.INVALID, "Pick an attribute and high or low");
+        if (!game.isValid(selection)) {
+            throw new LobbyException(Code.INVALID, "That isn't a valid pick");
         }
         playRound(selection, false);
+    }
+
+    /** The player has finished looking at the round's cards. Ignored if the game has already moved on. */
+    public synchronized void continueGame(String token) {
+        Member member = member(token);
+        if (!isRevealing() || !readyIds.add(member.id)) {
+            return; //pressing it again must not send everyone another update
+        }
+        if (waitingFor().isEmpty()) {
+            endReveal();
+        } else {
+            broadcast();
+        }
     }
 
     /** Empty unless the lobby is public and someone could join it right now. */
@@ -191,8 +209,7 @@ public class Lobby {
 
     private void startTurn() {
         picking = true;
-        turnEnds = timers.nowMillis() + timings.turn().toMillis();
-        gameTimer.start(timings.turn(), () -> playRound(game.randomSelection(RANDOM), true));
+        startGameTimer(timings.turn(), () -> playRound(game.randomSelection(RANDOM), true));
         broadcast();
     }
 
@@ -205,12 +222,35 @@ public class Lobby {
                         .toList(),
                 result.winner().orElse(null), result.eliminated());
         picking = false;
+        readyIds.clear();
+        startGameTimer(timings.reveal(), this::endReveal);
+        broadcast();
+    }
+
+    private boolean isRevealing() {
+        return phase == Phase.PLAYING && !picking;
+    }
+
+    /** Everyone who played the round, including anyone it knocked out, unless they have left. */
+    private List<String> waitingFor() {
+        return members.stream()
+                .map(m -> m.id)
+                .filter(id -> !readyIds.contains(id) && lastRound.cards().stream().anyMatch(c -> c.playerId().equals(id)))
+                .toList();
+    }
+
+    private void endReveal() {
         if (game.isOver()) {
             finish();
+            broadcast();
         } else {
-            gameTimer.start(timings.reveal(), this::startTurn);
+            startTurn();
         }
-        broadcast();
+    }
+
+    private void startGameTimer(Duration delay, Runnable task) {
+        gameTimerEnds = timers.nowMillis() + delay.toMillis();
+        gameTimer.start(delay, task);
     }
 
     private void finish() {
@@ -235,11 +275,15 @@ public class Lobby {
         }
         if (phase == Phase.PLAYING) {
             boolean wasTheirTurn = picking && game.currentPlayer().equals(Optional.of(member.id));
+            boolean wasOver = game.isOver(); //the last round's cards are still being shown
             game.removePlayer(member.id);
-            if (game.isOver()) {
+            if (game.isOver() && !wasOver) {
                 finish();
             } else if (wasTheirTurn) {
                 startTurn();
+                return;
+            } else if (isRevealing() && waitingFor().isEmpty()) {
+                endReveal();
                 return;
             }
         }
@@ -304,14 +348,22 @@ public class Lobby {
     }
 
     private LobbyView.GameView gameFor(Member viewer) {
-        LobbyView.OutcomeView outcome = game.outcome()
-                .map(o -> new LobbyView.OutcomeView(o.reason(), o.winner().orElse(null),
-                        o.winner().map(names::get).orElse(null)))
+        boolean playing = phase == Phase.PLAYING;
+        LobbyView.OutcomeView outcome = playing ? null : game.outcome()
+                .map(o -> new LobbyView.OutcomeView(o.reason(), o.winner().orElse(null), standings()))
                 .orElse(null);
         return new LobbyView.GameView(game.roundsPlayed(), game.roundLimit(),
                 picking ? game.currentPlayer().orElse(null) : null,
-                picking ? Math.max(0, turnEnds - timers.nowMillis()) : null,
+                isRevealing() ? waitingFor() : List.of(),
+                playing ? Math.max(0, gameTimerEnds - timers.nowMillis()) : null,
                 game.topCard(viewer.id).orElse(null), game.pileSize(), lastRound, outcome);
+    }
+
+    private List<LobbyView.Standing> standings() {
+        return names.entrySet().stream()
+                .map(e -> new LobbyView.Standing(e.getKey(), e.getValue(), game.cardCount(e.getKey())))
+                .sorted(Comparator.comparingInt(LobbyView.Standing::cards).reversed())
+                .toList();
     }
 
     private class Member {

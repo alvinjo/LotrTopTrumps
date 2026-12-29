@@ -1,3 +1,6 @@
 .idea/ 
 target/ 
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
 *.iml 

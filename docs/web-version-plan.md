@@ -16,7 +16,7 @@ Lord of the Rings deck, other built-in decks, or a deck the host uploads.
 | Uploaded decks | Text only, private lobbies only, deleted with the lobby |
 | Storage | In memory, no database |
 | Audience | Public, open to strangers |
-| Socket version (PuTTY/netcat) | Retired once the web version can be played |
+| Socket version (PuTTY/netcat) | Retired |
 
 ## Game rules
 
@@ -36,7 +36,8 @@ New:
   20 second timer applies and a random pick is made for them.
 - Leaving on purpose drops the player straight away.
 - A dropped player's cards are removed from play. Cards already in the pile stay there.
-- After each round the cards are shown for 4 seconds before the next turn's timer starts.
+- After each round the cards stay up until everyone who played it presses Continue, or for 30
+  seconds at most.
 - Two players in the same lobby can't use the same name.
 - If the last cards tie and nobody has any left, the game is a draw.
 
@@ -47,6 +48,7 @@ New:
 | Players | 2 to 6 | 2 |
 | Deck | Any built-in deck, or an upload (private only) | Lord of the Rings |
 | Round limit | 10, 20, 30 or none | 20 |
+| Picks | High or low, or high only | High or low |
 | Visibility | Public or private | Private |
 
 "None" still ends at 200 rounds, so a game can't run forever. Settings lock when the game starts.
@@ -89,7 +91,7 @@ Everything else goes over the WebSocket at `/ws`:
 |---|---|
 | `connect` (lobby code and token), also used to reconnect | `state`: everything this player may see, sent after every change |
 | `settings`, `start` (also a rematch) | `error`: why something was refused |
-| `pick` (attribute and direction), `leave` | |
+| `pick` (attribute and direction), `continue`, `leave` | |
 
 The server closes a socket with code 4000 when the browser should not reconnect.
 
@@ -110,6 +112,8 @@ sender the host. After a reconnect it sends the full current state.
 }
 ```
 
+A unit of `inches` is shown as feet and inches, such as 5'9".
+
 Upload limits: 256 KB, 2 to 8 attributes, 12 to 100 cards, whole-number stats, unique card names of
 up to 40 characters, and a value for every attribute on every card. Errors name the card and field.
 
@@ -124,7 +128,7 @@ All of them must work on phones and with a keyboard.
 
 ## Build steps
 
-### 1. Game engine
+### 1. Game engine (done)
 - Move to Java 21 and pin the test library versions.
 - Replace the static state in `Game`, `Battle`, `DeckManager` and `DeckBuilder` with objects.
 - Replace the fixed attributes in `Card` and `Stats` with ones defined by the deck.
@@ -132,13 +136,13 @@ All of them must work on phones and with a keyboard.
 - **Done when:** tests cover every rule above, and simulated games with 2 to 6 players always
   finish with every card accounted for.
 
-### 2. Lobbies and WebSockets
+### 2. Lobbies and WebSockets (done)
 - Add Spring Boot, the lobby list, create, join, leave, host changes, reconnecting and timers.
 - Remove empty lobbies, and lobbies that sit unused.
 - **Done when:** automated clients can play full games in several lobbies at once, including
   timeouts, disconnects at 34 and 36 seconds, and two actions arriving together.
 
-### 3. Front end
+### 3. Front end (done)
 - Build the four screens and remove the old socket server.
 - **Done when:** a browser test plays a full game with two players, including a refresh mid-game.
   It can be played with friends from here.

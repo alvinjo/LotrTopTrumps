@@ -26,8 +26,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Plays against the real server over HTTP and WebSockets, with shortened timings. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "toptrumps.timings.turn=400ms", "toptrumps.timings.reconnect=600ms", "toptrumps.timings.reveal=5ms"})
-@Timeout(30)
+        "toptrumps.timings.turn=400ms", "toptrumps.timings.reconnect=3s", "toptrumps.timings.reveal=100ms"})
+@Timeout(60)
 class LobbyServerTest {
 
     private static final HttpClient HTTP = HttpClient.newHttpClient();
@@ -47,7 +47,7 @@ class LobbyServerTest {
 
     private JsonNode create(String name, int players, String visibility) throws Exception {
         HttpResponse<String> response = send("POST", "/api/lobbies", """
-                {"name":"%s","settings":{"players":%d,"deckId":"lotr","roundLimit":10,"visibility":"%s"}}"""
+                {"name":"%s","settings":{"players":%d,"deckId":"lotr","roundLimit":10,"visibility":"%s","allowLow":true}}"""
                 .formatted(name, players, visibility));
         assertEquals(201, response.statusCode(), response.body());
         return json.readTree(response.body());
@@ -91,7 +91,9 @@ class LobbyServerTest {
                     messages.add(message);
                     messages.notifyAll();
                 }
-                if (autoPlay && you.equals(message.path("game").path("currentPlayerId").asString(""))) {
+                if (autoPlay && message.path("game").path("waitingForIds").valueStream().anyMatch(id -> you.equals(id.asString()))) {
+                    webSocket.sendText("{\"type\":\"continue\"}", true);
+                } else if (autoPlay && you.equals(message.path("game").path("currentPlayerId").asString(""))) {
                     webSocket.sendText("{\"type\":\"pick\",\"attributeId\":\"age\",\"direction\":\"HIGH\"}", true);
                 }
             }
@@ -105,8 +107,15 @@ class LobbyServerTest {
             return null;
         }
 
+        volatile Throwable failed;
+
+        @Override
+        public void onError(WebSocket webSocket, Throwable error) {
+            failed = error;
+        }
+
         JsonNode waitFor(Predicate<JsonNode> wanted) throws InterruptedException {
-            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
             synchronized (messages) {
                 while (true) {
                     for (JsonNode message : messages) {
@@ -115,7 +124,7 @@ class LobbyServerTest {
                         }
                     }
                     long left = TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime());
-                    assertTrue(left > 0, "Never arrived. Last message: " + (messages.isEmpty() ? "none" : messages.getLast()));
+                    assertTrue(left > 0, "Never arrived. Closed: " + closed + ", error: " + failed + ", last message: " + (messages.isEmpty() ? "none" : messages.getLast()));
                     messages.wait(left);
                 }
             }

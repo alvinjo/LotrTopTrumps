@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class LobbyTest {
 
     private static final Selection PICK = new Selection("age", Direction.HIGH);
-    private static final Duration REVEAL = Duration.ofSeconds(4);
+    private static final Duration REVEAL = Duration.ofSeconds(30);
 
     private final FakeTimers timers = new FakeTimers();
     private final LobbyService service = new LobbyService(new DeckCatalog(),
@@ -26,7 +26,7 @@ class LobbyTest {
     private Lobby lobby;
 
     private static LobbySettings settings(int players, Visibility visibility) {
-        return new LobbySettings(players, "lotr", 20, visibility);
+        return new LobbySettings(players, "lotr", 20, visibility, true);
     }
 
     /** A player with a browser that remembers what it was last sent. */
@@ -56,6 +56,10 @@ class LobbyTest {
 
         void pick() {
             lobby.pick(seat.token(), PICK);
+        }
+
+        void ready() {
+            lobby.continueGame(seat.token());
         }
 
         void disconnect() {
@@ -123,9 +127,9 @@ class LobbyTest {
         assertRefused(Code.INVALID, () -> service.create("", settings(2, Visibility.PUBLIC)));
         assertRefused(Code.INVALID, () -> service.create("Host", settings(7, Visibility.PUBLIC)));
         assertRefused(Code.INVALID, () -> service.create("Host", null));
-        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "nope", 20, Visibility.PUBLIC)));
-        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "lotr", 15, Visibility.PUBLIC)));
-        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "lotr", 20, null)));
+        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "nope", 20, Visibility.PUBLIC, true)));
+        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "lotr", 15, Visibility.PUBLIC, true)));
+        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "lotr", 20, null, true)));
         assertEquals(0, service.count());
         assertEquals(0, timers.waiting());
     }
@@ -161,7 +165,7 @@ class LobbyTest {
         join("C");
         assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(), settings(2, Visibility.PUBLIC)));
         assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(), null));
-        lobby.changeSettings(host.seat.token(), new LobbySettings(4, "lotr", null, Visibility.PRIVATE));
+        lobby.changeSettings(host.seat.token(), new LobbySettings(4, "lotr", null, Visibility.PRIVATE, true));
         assertEquals(4, host.view.settings().players());
         lobby.start(host.seat.token());
         assertEquals(200, host.view.game().maxRounds());
@@ -220,7 +224,7 @@ class LobbyTest {
         Player host = create(2);
         join("Guest");
         lobby.start(host.seat.token());
-        assertEquals(20_000, host.view.game().turnMillisLeft());
+        assertEquals(20_000, host.view.game().millisLeft());
         timers.advance(Duration.ofMillis(19_999));
         assertEquals(0, host.view.game().roundsPlayed());
         timers.advance(Duration.ofMillis(1));
@@ -246,7 +250,7 @@ class LobbyTest {
         Player host = create(2);
         Player guest = join("Guest");
         lobby.start(host.seat.token());
-        timers.advance(Duration.ofSeconds(24 * 20));
+        timers.advance(Duration.ofSeconds(50 * 20));
         assertEquals(Phase.FINISHED, guest.view.phase());
         assertNotNull(guest.view.game().outcome());
         assertNull(guest.view.game().currentPlayerId());
@@ -285,6 +289,102 @@ class LobbyTest {
             assertEquals(1, refused.get());
             assertEquals(1, host.view.game().roundsPlayed());
         }
+    }
+
+    // Continuing after a round
+
+    @Test
+    void gameWaitsForEveryoneToContinue() {
+        Player host = create(3);
+        Player second = join("Second");
+        Player third = join("Third");
+        lobby.start(host.seat.token());
+        host.pick();
+        host.ready();
+        LobbyView before = third.view;
+        host.ready();
+        assertSame(before, third.view); //pressing it again sends nothing
+        third.ready();
+        assertEquals(List.of(second.seat.playerId()), host.view.game().waitingForIds());
+        assertNull(host.view.game().currentPlayerId());
+        second.ready();
+        assertNotNull(host.view.game().currentPlayerId());
+        assertEquals(20_000, host.view.game().millisLeft());
+        second.ready(); //too late to matter
+        assertEquals(20_000, host.view.game().millisLeft());
+    }
+
+    @Test
+    void gameContinuesByItselfAfterThirtySeconds() {
+        Player host = create(2);
+        join("Guest");
+        lobby.start(host.seat.token());
+        host.pick();
+        host.ready();
+        seconds(timers, 29);
+        assertNull(host.view.game().currentPlayerId());
+        seconds(timers, 1);
+        assertNotNull(host.view.game().currentPlayerId());
+    }
+
+    @Test
+    void refreshDoesNotSkipTheCards() {
+        Player host = create(2);
+        Player guest = join("Guest");
+        lobby.start(host.seat.token());
+        host.pick();
+        host.ready();
+        guest.disconnect();
+        assertEquals(List.of(guest.seat.playerId()), host.view.game().waitingForIds());
+        Player back = new Player(guest.seat);
+        assertEquals(List.of(guest.seat.playerId()), back.view.game().waitingForIds());
+        back.ready();
+        assertNotNull(host.view.game().currentPlayerId());
+    }
+
+    @Test
+    void leavingStopsThePlayerBeingWaitedFor() {
+        Player host = create(3);
+        Player second = join("Second");
+        Player third = join("Third");
+        lobby.start(host.seat.token());
+        host.pick();
+        host.ready();
+        second.ready();
+        lobby.leave(third.seat.token());
+        assertNotNull(host.view.game().currentPlayerId());
+    }
+
+    @Test
+    void lastRoundIsShownBeforeTheResults() {
+        Player host = create(2);
+        Player guest = join("Guest");
+        lobby.changeSettings(host.seat.token(), new LobbySettings(2, "lotr", 10, Visibility.PUBLIC, true));
+        lobby.start(host.seat.token());
+        while (host.view.game().roundsPlayed() < 10 && host.view.phase() == Phase.PLAYING) {
+            (host.myTurn() ? host : guest).pick();
+            if (host.view.game().roundsPlayed() < 10) {
+                host.ready();
+                guest.ready();
+            }
+        }
+        assertEquals(Phase.PLAYING, host.view.phase());
+        assertNull(host.view.game().outcome());
+        host.ready();
+        guest.ready();
+        assertEquals(Phase.FINISHED, guest.view.phase());
+        assertNotNull(guest.view.game().outcome());
+    }
+
+    @Test
+    void lowPicksAreRefusedWhenTurnedOff() {
+        Player host = create(2);
+        join("Guest");
+        lobby.changeSettings(host.seat.token(), new LobbySettings(2, "lotr", 20, Visibility.PUBLIC, false));
+        lobby.start(host.seat.token());
+        assertRefused(Code.INVALID, () -> lobby.pick(host.seat.token(), new Selection("age", Direction.LOW)));
+        host.pick();
+        assertEquals(1, host.view.game().roundsPlayed());
     }
 
     // Disconnecting and leaving
@@ -367,7 +467,7 @@ class LobbyTest {
         seconds(timers, 15);
         lobby.leave(second.seat.token());
         assertTrue(host.myTurn());
-        assertEquals(5_000, host.view.game().turnMillisLeft());
+        assertEquals(5_000, host.view.game().millisLeft());
     }
 
     @Test
@@ -377,8 +477,11 @@ class LobbyTest {
         lobby.start(host.seat.token());
         lobby.leave(guest.seat.token());
         assertEquals(Phase.FINISHED, host.view.phase());
-        assertEquals(new LobbyView.OutcomeView(Outcome.Reason.LAST_PLAYER_LEFT, host.seat.playerId(), "Host"),
-                host.view.game().outcome());
+        LobbyView.OutcomeView outcome = host.view.game().outcome();
+        assertEquals(Outcome.Reason.LAST_PLAYER_LEFT, outcome.reason());
+        assertEquals(host.seat.playerId(), outcome.winnerId());
+        assertEquals(List.of("Host", "Guest"), outcome.standings().stream().map(LobbyView.Standing::name).toList());
+        assertEquals(0, outcome.standings().get(1).cards());
         join("New");
         lobby.start(host.seat.token());
         assertEquals(Phase.PLAYING, host.view.phase());
@@ -403,13 +506,13 @@ class LobbyTest {
     void unusedLobbyClosesButNotDuringAGame() {
         Player host = create(2);
         timers.advance(Duration.ofMinutes(14));
-        lobby.changeSettings(host.seat.token(), new LobbySettings(2, "lotr", null, Visibility.PUBLIC));
+        lobby.changeSettings(host.seat.token(), new LobbySettings(2, "lotr", null, Visibility.PUBLIC, true));
         timers.advance(Duration.ofMinutes(14));
         Player guest = join("Guest");
         lobby.start(host.seat.token());
         timers.advance(Duration.ofMinutes(5));
         assertEquals(1, service.count());
-        timers.advance(Duration.ofMinutes(200 * 24 / 60 + 16));
+        timers.advance(Duration.ofMinutes(200 * 50 / 60 + 17));
         assertEquals(0, service.count());
         assertNotNull(guest.closedBecause);
         assertEquals(0, timers.waiting());

@@ -7,8 +7,10 @@ import java.util.Set;
 /**
  * @param players    how many players the lobby has room for
  * @param roundLimit null for no limit, though games still end at {@link Game#MAX_ROUNDS}
+ * @param allowLow   whether players can pick lowest wins, or the highest always wins
  */
-public record LobbySettings(int players, String deckId, Integer roundLimit, Visibility visibility) {
+public record LobbySettings(int players, String deckId, Integer roundLimit, Visibility visibility,
+                            boolean allowLow) {
 
     private static final Set<Integer> ROUND_LIMITS = Set.of(10, 20, 30);
 

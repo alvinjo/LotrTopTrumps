@@ -26,6 +26,7 @@ public class Game {
 
     private final Deck deck;
     private final int roundLimit;
+    private final boolean allowLow;
     private final List<String> seats;
     private final Map<String, Deque<Card>> hands = new LinkedHashMap<>(); //only players still in the game
     private final List<Card> pile = new ArrayList<>();
@@ -33,13 +34,17 @@ public class Game {
     private int roundsPlayed = 0;
     private Outcome outcome;
 
-    /** Shuffles the deck and deals it as evenly as possible. The first player in the list goes first. */
-    public Game(Deck deck, List<String> players, int roundLimit, RandomGenerator random) {
-        this(deck, deal(deck, players, random), roundLimit);
+    /**
+     * Shuffles the deck and deals it as evenly as possible. The first player in the list goes first.
+     *
+     * @param allowLow false if the highest value always wins
+     */
+    public Game(Deck deck, List<String> players, int roundLimit, boolean allowLow, RandomGenerator random) {
+        this(deck, deal(deck, players, random), roundLimit, allowLow);
     }
 
     /** Starts from hands that have already been dealt. The first card in each list is the top one. */
-    Game(Deck deck, Map<String, List<Card>> dealt, int roundLimit) {
+    Game(Deck deck, Map<String, List<Card>> dealt, int roundLimit, boolean allowLow) {
         if (dealt.size() < MIN_PLAYERS || dealt.size() > MAX_PLAYERS) {
             throw new IllegalArgumentException("A game needs " + MIN_PLAYERS + " to " + MAX_PLAYERS + " players");
         }
@@ -54,6 +59,7 @@ public class Game {
         });
         this.deck = deck;
         this.roundLimit = roundLimit;
+        this.allowLow = allowLow;
         this.seats = List.copyOf(hands.keySet());
         this.currentPlayer = seats.get(0);
     }
@@ -81,7 +87,7 @@ public class Game {
         if (!player.equals(currentPlayer)) {
             throw new IllegalStateException("It is not this player's turn");
         }
-        if (selection.direction() == null || !deck.hasAttribute(selection.attributeId())) {
+        if (!isValid(selection)) {
             throw new IllegalArgumentException("Not a valid selection");
         }
 
@@ -115,6 +121,11 @@ public class Game {
         return new RoundResult(roundsPlayed, selection, Collections.unmodifiableMap(played), winner, eliminated);
     }
 
+    public boolean isValid(Selection selection) {
+        return deck.hasAttribute(selection.attributeId())
+                && (selection.direction() == Direction.HIGH || (selection.direction() == Direction.LOW && allowLow));
+    }
+
     private static Optional<String> findWinner(Map<String, Card> played, Selection selection) {
         Collection<Card> cards = played.values();
         var stats = cards.stream().mapToInt(c -> c.stat(selection.attributeId()));
@@ -140,7 +151,7 @@ public class Game {
     /** Used when a player runs out of time. */
     public Selection randomSelection(RandomGenerator random) {
         String attribute = deck.attributes().get(random.nextInt(deck.attributes().size())).id();
-        return new Selection(attribute, random.nextBoolean() ? Direction.HIGH : Direction.LOW);
+        return new Selection(attribute, allowLow && random.nextBoolean() ? Direction.LOW : Direction.HIGH);
     }
 
     private void passTurn() {

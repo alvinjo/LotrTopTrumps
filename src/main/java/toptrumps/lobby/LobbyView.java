@@ -25,13 +25,15 @@ public record LobbyView(String type, String code, Lobby.Phase phase, String you,
      * The current game, or the last one once it has finished. Null before the first game.
      *
      * @param currentPlayerId null while a round's cards are being shown and once the game is over
-     * @param turnMillisLeft  null whenever currentPlayerId is null
+     * @param waitingForIds   who still has to press continue while a round's cards are being shown
+     * @param millisLeft      until a random pick is made or the game continues by itself, or null once
+     *                        the game is over
      * @param yourCard        null if you are out
      * @param lastRound       null in the first round
      * @param outcome         null until the game is over
      */
-    public record GameView(int roundsPlayed, int maxRounds, String currentPlayerId, Long turnMillisLeft,
-                           Card yourCard, int pile, RoundView lastRound, OutcomeView outcome) {
+    public record GameView(int roundsPlayed, int maxRounds, String currentPlayerId, List<String> waitingForIds,
+                           Long millisLeft, Card yourCard, int pile, RoundView lastRound, OutcomeView outcome) {
     }
 
     /** @param winnerId null if the best cards tied */
@@ -43,7 +45,14 @@ public record LobbyView(String type, String code, Lobby.Phase phase, String you,
     public record PlayedCard(String playerId, String name, Card card) {
     }
 
-    /** Has the winner's name because they may have left since. Both are null for a draw. */
-    public record OutcomeView(Outcome.Reason reason, String winnerId, String winnerName) {
+    /**
+     * @param winnerId  null for a draw
+     * @param standings everyone who started the game, most cards first
+     */
+    public record OutcomeView(Outcome.Reason reason, String winnerId, List<Standing> standings) {
+    }
+
+    /** Has the player's name because they may have left. */
+    public record Standing(String playerId, String name, int cards) {
     }
 }

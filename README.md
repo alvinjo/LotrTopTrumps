@@ -1,19 +1,23 @@
 # LotrTopTrumps
-Lord Of The Rings Themed Top Trumps Game
+Lord Of The Rings Themed Top Trumps Game, played in the browser by 2 to 6 people.
 
 # How to run
-1. Clone the repo using Git.
-2. Run the `toptrumps.socket.GameServer` class with Java 21. It starts a 2 player game by default. For 3 to 6 players, add the VM option `-Dplayers=4`.
-3. Make a telnet connection using [PuTTY](https://putty.org/) with the following configuration.
-![Connecting1](/connect1.JPG)
-Alternatively use netcat (unix) from the terminal `nc localhost 8888`
-4. Enter a username. Once all players are connected, the game will start and instructions will be provided.
-![Connecting2](/connect2.JPG)
+You need Java 21, Maven and Node 22 or newer.
+
+1. Build the pages: `cd frontend`, then `npm install` and `npm run build`.
+2. Go back to the main folder and start the server: `mvn spring-boot:run`.
+3. Open http://localhost:8080 and create a lobby. Each tab is a separate player, so you can try it on your own with two tabs.
+
+People on the same network can join at `http://<your computer's IP address>:8080`. Open the site at that address yourself so the invite link works for them too.
+
+# Working on the front end
+Leave the server running and use `npm run dev` in `frontend`. Then open http://localhost:5173, which updates as you save.
+
+# Tests
+- `mvn test` for the server.
+- `npm run e2e` in `frontend` for the browser tests. They need Chrome and an up to date jar, so run `npm run build` and `mvn package` first.
 
 # Decks
-Decks are JSON files in `src/main/resources/decks`. Each one lists its own attributes, and every card needs a whole number for each of them.
+Decks are JSON files in `src/main/resources/decks`. Each one lists its own attributes, and every card needs a whole number for each of them. Add the file's name to `DeckCatalog` to make it available.
 
-# Web version
-The server for the web version is `toptrumps.Application`, or `mvn spring-boot:run`. It runs on port 8080 and has no pages yet.
-
-See the [plan](/docs/web-version-plan.md).
+See the [plan](/docs/web-version-plan.md) for what's next.

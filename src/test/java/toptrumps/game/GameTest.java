@@ -26,6 +26,10 @@ class GameTest {
 
     /** Hands are lists of power values, top card first. Players are called a, b, c... */
     private Game game(int roundLimit, int[]... hands) {
+        return game(roundLimit, true, hands);
+    }
+
+    private Game game(int roundLimit, boolean allowLow, int[]... hands) {
         Map<String, List<Card>> dealt = new LinkedHashMap<>();
         List<Card> all = new ArrayList<>();
         for (int[] hand : hands) {
@@ -36,7 +40,7 @@ class GameTest {
             dealt.put(String.valueOf((char) ('a' + dealt.size())), cards);
             all.addAll(cards);
         }
-        return new Game(new Deck("Test", List.of(new Attribute("power", "Power", null)), all), dealt, roundLimit);
+        return new Game(new Deck("Test", List.of(new Attribute("power", "Power", null)), all), dealt, roundLimit, allowLow);
     }
 
     private static int[] hand(int... powers) {
@@ -58,6 +62,17 @@ class GameTest {
     @Test
     void lowestWinsOnLow() {
         assertEquals(Optional.of("a"), game(20, hand(1, 1), hand(5, 1)).play("a", LOW).winner());
+    }
+
+    @Test
+    void lowCanBeTurnedOff() {
+        Game game = game(20, false, hand(1, 1), hand(5, 1));
+        assertThrows(IllegalArgumentException.class, () -> game.play("a", LOW));
+        assertEquals(0, game.roundsPlayed());
+        for (int seed = 0; seed < 100; seed++) {
+            assertEquals(Direction.HIGH, game.randomSelection(new Random(seed)).direction());
+        }
+        assertEquals(Optional.of("b"), game.play("a", HIGH).winner());
     }
 
     @Test
@@ -190,13 +205,13 @@ class GameTest {
     void badSetupsAreRefused() {
         Deck deck = DeckLoader.builtIn("lotr");
         Random random = new Random(1);
-        assertThrows(IllegalArgumentException.class, () -> new Game(deck, List.of(), 20, random));
-        assertThrows(IllegalArgumentException.class, () -> new Game(deck, List.of("a"), 20, random));
-        assertThrows(IllegalArgumentException.class, () -> new Game(deck, List.of("a", "a"), 20, random));
+        assertThrows(IllegalArgumentException.class, () -> new Game(deck, List.of(), 20, true, random));
+        assertThrows(IllegalArgumentException.class, () -> new Game(deck, List.of("a"), 20, true, random));
+        assertThrows(IllegalArgumentException.class, () -> new Game(deck, List.of("a", "a"), 20, true, random));
         assertThrows(IllegalArgumentException.class,
-                () -> new Game(deck, List.of("a", "b", "c", "d", "e", "f", "g"), 20, random));
-        assertThrows(IllegalArgumentException.class, () -> new Game(deck, List.of("a", "b"), 0, random));
-        assertThrows(IllegalArgumentException.class, () -> new Game(deck, List.of("a", "b"), 201, random));
+                () -> new Game(deck, List.of("a", "b", "c", "d", "e", "f", "g"), 20, true, random));
+        assertThrows(IllegalArgumentException.class, () -> new Game(deck, List.of("a", "b"), 0, true, random));
+        assertThrows(IllegalArgumentException.class, () -> new Game(deck, List.of("a", "b"), 201, true, random));
         assertThrows(IllegalArgumentException.class, () -> game(20, hand(1), hand()));
     }
 
@@ -208,7 +223,7 @@ class GameTest {
         List<String> ids = List.of("a", "b", "c", "d", "e", "f").subList(0, players);
         for (int seed = 0; seed < 1000; seed++) {
             Random random = new Random(seed);
-            Game game = new Game(deck, ids, Game.MAX_ROUNDS, random);
+            Game game = new Game(deck, ids, Game.MAX_ROUNDS, seed % 3 != 0, random);
             int smallest = ids.stream().mapToInt(game::cardCount).min().orElseThrow();
             int largest = ids.stream().mapToInt(game::cardCount).max().orElseThrow();
             assertTrue(largest - smallest <= 1);

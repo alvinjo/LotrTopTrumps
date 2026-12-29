@@ -129,6 +129,7 @@ class LobbySocketHandler extends TextWebSocketHandler {
             case "settings" -> lobby.changeSettings(client.token, message.settings());
             case "start" -> lobby.start(client.token);
             case "pick" -> lobby.pick(client.token, new Selection(message.attributeId(), message.direction()));
+            case "continue" -> lobby.continueGame(client.token);
             case "leave" -> lobby.leave(client.token);
             default -> throw unknownMessage();
         }
