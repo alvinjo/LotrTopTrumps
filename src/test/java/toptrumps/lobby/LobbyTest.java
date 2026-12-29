@@ -143,9 +143,9 @@ class LobbyTest {
     void onlyJoinablePublicLobbiesAreListed() {
         Player host = create(2);
         assertEquals(List.of(new LobbySummary(host.seat.code(), "Host", 1, 2, "Lord of the Rings", 20)), service.joinable());
-        lobby.changeSettings(host.seat.token(), settings(2, Visibility.PRIVATE));
+        lobby.changeSettings(host.seat.token(), current -> settings(2, Visibility.PRIVATE));
         assertEquals(List.of(), service.joinable());
-        lobby.changeSettings(host.seat.token(), settings(3, Visibility.PUBLIC));
+        lobby.changeSettings(host.seat.token(), current -> settings(3, Visibility.PUBLIC));
         join("Guest");
         assertEquals(1, service.joinable().size());
         lobby.start(host.seat.token());
@@ -159,7 +159,7 @@ class LobbyTest {
         create(3);
         Player guest = join("Guest");
         assertRefused(Code.NOT_HOST, () -> lobby.start(guest.seat.token()));
-        assertRefused(Code.NOT_HOST, () -> lobby.changeSettings(guest.seat.token(), settings(2, Visibility.PUBLIC)));
+        assertRefused(Code.NOT_HOST, () -> lobby.changeSettings(guest.seat.token(), current -> settings(2, Visibility.PUBLIC)));
     }
 
     @Test
@@ -168,13 +168,13 @@ class LobbyTest {
         assertRefused(Code.INVALID, () -> lobby.start(host.seat.token()));
         join("B");
         join("C");
-        assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(), settings(2, Visibility.PUBLIC)));
-        assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(), null));
-        lobby.changeSettings(host.seat.token(), new LobbySettings(4, "lotr", null, Visibility.PRIVATE, true));
+        assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(), current -> settings(2, Visibility.PUBLIC)));
+        assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(), current -> null));
+        lobby.changeSettings(host.seat.token(), current -> new LobbySettings(4, "lotr", null, Visibility.PRIVATE, true));
         assertEquals(4, host.view.settings().players());
         lobby.start(host.seat.token());
         assertEquals(200, host.view.game().maxRounds());
-        assertRefused(Code.IN_PROGRESS, () -> lobby.changeSettings(host.seat.token(), settings(4, Visibility.PUBLIC)));
+        assertRefused(Code.IN_PROGRESS, () -> lobby.changeSettings(host.seat.token(), current -> settings(4, Visibility.PUBLIC)));
         assertRefused(Code.IN_PROGRESS, () -> lobby.start(host.seat.token()));
     }
 
@@ -201,7 +201,7 @@ class LobbyTest {
     void uploadedDeckIsUsedAndCanBeSwappedBack() {
         Player host = create(2);
         Player guest = join("Guest");
-        lobby.changeSettings(host.seat.token(), settings(2, Visibility.PRIVATE));
+        lobby.changeSettings(host.seat.token(), current -> settings(2, Visibility.PRIVATE));
         lobby.uploadDeck(host.seat.token(), smallDeck("Mine"));
         assertEquals("Mine", guest.view.deck().name());
         assertEquals("uploaded", guest.view.settings().deckId());
@@ -216,7 +216,7 @@ class LobbyTest {
         timers.advance(Duration.ofSeconds(50 * 20));
         assertEquals(Phase.FINISHED, host.view.phase());
 
-        lobby.changeSettings(host.seat.token(), settings(2, Visibility.PRIVATE));
+        lobby.changeSettings(host.seat.token(), current -> settings(2, Visibility.PRIVATE));
         assertEquals("Lord of the Rings", guest.view.deck().name());
         assertEquals("Mine", guest.view.uploadedDeck());
         assertEquals("power", guest.view.game().attributes().get(0).id()); //the results still make sense
@@ -228,12 +228,12 @@ class LobbyTest {
         Player guest = join("Guest");
         LobbySettings uploaded = new LobbySettings(2, "uploaded", 20, Visibility.PRIVATE, true);
         assertRefused(Code.INVALID, () -> lobby.uploadDeck(host.seat.token(), smallDeck("Mine")));
-        assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(), uploaded));
-        lobby.changeSettings(host.seat.token(), settings(2, Visibility.PRIVATE));
+        assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(), current -> uploaded));
+        lobby.changeSettings(host.seat.token(), current -> settings(2, Visibility.PRIVATE));
         assertRefused(Code.NOT_HOST, () -> lobby.uploadDeck(guest.seat.token(), smallDeck("Mine")));
         assertRefused(Code.NOT_FOUND, () -> lobby.deck("guess"));
         lobby.uploadDeck(host.seat.token(), smallDeck("Mine"));
-        assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(),
+        assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(),current -> 
                 new LobbySettings(2, "uploaded", 20, Visibility.PUBLIC, true)));
         assertEquals(Visibility.PRIVATE, host.view.settings().visibility());
         assertRefused(Code.INVALID, () -> service.create("Host", uploaded));
@@ -413,7 +413,7 @@ class LobbyTest {
     void lastRoundIsShownBeforeTheResults() {
         Player host = create(2);
         Player guest = join("Guest");
-        lobby.changeSettings(host.seat.token(), new LobbySettings(2, "lotr", 10, Visibility.PUBLIC, true));
+        lobby.changeSettings(host.seat.token(), current -> new LobbySettings(2, "lotr", 10, Visibility.PUBLIC, true));
         lobby.start(host.seat.token());
         while (host.view.game().roundsPlayed() < 10 && host.view.phase() == Phase.PLAYING) {
             (host.myTurn() ? host : guest).pick();
@@ -434,7 +434,7 @@ class LobbyTest {
     void lowPicksAreRefusedWhenTurnedOff() {
         Player host = create(2);
         join("Guest");
-        lobby.changeSettings(host.seat.token(), new LobbySettings(2, "lotr", 20, Visibility.PUBLIC, false));
+        lobby.changeSettings(host.seat.token(), current -> new LobbySettings(2, "lotr", 20, Visibility.PUBLIC, false));
         lobby.start(host.seat.token());
         assertRefused(Code.INVALID, () -> lobby.pick(host.seat.token(), new Selection("age", Direction.LOW)));
         host.pick();
@@ -560,7 +560,7 @@ class LobbyTest {
     void unusedLobbyClosesButNotDuringAGame() {
         Player host = create(2);
         timers.advance(Duration.ofMinutes(14));
-        lobby.changeSettings(host.seat.token(), new LobbySettings(2, "lotr", null, Visibility.PUBLIC, true));
+        lobby.changeSettings(host.seat.token(), current -> new LobbySettings(2, "lotr", null, Visibility.PUBLIC, true));
         timers.advance(Duration.ofMinutes(14));
         Player guest = join("Guest");
         lobby.start(host.seat.token());

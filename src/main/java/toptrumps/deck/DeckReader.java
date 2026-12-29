@@ -31,6 +31,7 @@ public final class DeckReader {
     private static final int MIN_CARDS = 12; //two each for six players
     private static final int MAX_CARDS = 100;
     private static final int MAX_STAT = 999_999_999;
+    private static final int MAX_NAME = 40;
     private static final int MAX_PROBLEMS = 10;
 
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,20}");
@@ -42,7 +43,11 @@ public final class DeckReader {
 
     private final List<String> problems = new ArrayList<>();
 
-    private DeckReader() {
+    /** The spreadsheet row of each card, or null for a JSON deck. */
+    private final List<Integer> rows;
+
+    private DeckReader(List<Integer> rows) {
+        this.rows = rows;
     }
 
     /** Loads a built-in deck, e.g. "lotr" for src/main/resources/decks/lotr.json. */
@@ -57,10 +62,35 @@ public final class DeckReader {
         }
     }
 
-    public static Deck read(byte[] file) {
+    /** Reads a CSV deck if that's what the file name says, which also names the deck. Otherwise reads JSON. */
+    public static Deck read(byte[] file, String fileName) {
+        checkSize(file);
+        if (file.length > 1 && file[0] == 'P' && file[1] == 'K') { //how every .xlsx file starts
+            throw new InvalidDeckException(List.of("This is a spreadsheet file. Save it as CSV and upload that instead"));
+        }
+        if (!fileName.toLowerCase(Locale.ROOT).endsWith(".csv")) {
+            return read(file);
+        }
+        CsvDeck csv = CsvDeck.parse(file, deckName(fileName.substring(0, fileName.length() - 4)));
+        return new DeckReader(csv.rows()).readDeck(csv.root());
+    }
+
+    private static String deckName(String fileName) {
+        String name = HIDDEN.matcher(fileName).replaceAll("").strip();
+        if (name.length() > MAX_NAME) {
+            name = name.substring(0, Character.isHighSurrogate(name.charAt(MAX_NAME - 1)) ? MAX_NAME - 1 : MAX_NAME);
+        }
+        return name.isBlank() ? "My deck" : name;
+    }
+
+    private static void checkSize(byte[] file) {
         if (file.length > MAX_BYTES) {
             throw new InvalidDeckException(List.of("The file is bigger than " + MAX_BYTES / 1024 + " KB"));
         }
+    }
+
+    public static Deck read(byte[] file) {
+        checkSize(file);
         JsonNode root;
         try {
             root = JSON.readTree(file);
@@ -72,11 +102,11 @@ public final class DeckReader {
         if (root == null || !root.isObject()) {
             throw new InvalidDeckException(List.of("The file must have a name, attributes and cards"));
         }
-        return new DeckReader().readDeck(root);
+        return new DeckReader(null).readDeck(root);
     }
 
     private Deck readDeck(JsonNode root) {
-        String name = text(root, "name", "The deck", 40, true);
+        String name = text(root, "name", "The deck", MAX_NAME, true);
         List<Attribute> attributes = readAttributes(root.path("attributes"));
         List<Card> cards = readCards(root.path("cards"), attributes);
         if (!problems.isEmpty()) {
@@ -123,8 +153,8 @@ public final class DeckReader {
         Set<String> names = new HashSet<>();
         for (int i = 0; i < nodes.size(); i++) {
             JsonNode node = nodes.get(i);
-            String where = "Card " + (i + 1);
-            String name = text(node, "name", where, 40, true);
+            String where = rows == null ? "Card " + (i + 1) : "Row " + rows.get(i);
+            String name = text(node, "name", where, MAX_NAME, true);
             if (name != null) {
                 where += " (" + name + ")";
                 if (!names.add(name.toLowerCase(Locale.ROOT))) {
@@ -146,6 +176,9 @@ public final class DeckReader {
             problems.add(where + ": the stats are missing");
             return stats;
         }
+        if (attributes.isEmpty()) {
+            return stats; //already reported
+        }
         Set<String> ids = new HashSet<>();
         for (Attribute attribute : attributes) {
             String id = attribute.id();
@@ -153,11 +186,12 @@ public final class DeckReader {
                 continue; //already reported
             }
             JsonNode value = node.path(id);
+            String name = rows == null || attribute.label() == null ? id : attribute.label();
             if (value.isMissingNode() || value.isNull()) {
-                problems.add(where + ": no value for " + id);
+                problems.add(where + ": no value for " + name);
             } else if (!value.isIntegralNumber() || !value.canConvertToInt()
                     || value.intValue() < 0 || value.intValue() > MAX_STAT) {
-                problems.add(where + ": " + id + " must be a whole number from 0 to "
+                problems.add(where + ": " + name + " must be a whole number from 0 to "
                         + String.format(Locale.UK, "%,d", MAX_STAT));
             } else {
                 stats.put(id, value.intValue());

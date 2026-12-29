@@ -126,6 +126,110 @@ class DeckReaderTest {
         assertEquals("And 10 more", many.getLast());
     }
 
+    /** Two attributes and 12 valid cards in rows 2 to 13, followed by any extra rows. */
+    private static String csv(String... extraRows) {
+        return "Card,Group,Power,Height (Inches)\n" + IntStream.rangeClosed(1, 12)
+                .mapToObj(i -> "Card" + i + ",," + i + ",5\n").collect(Collectors.joining()) + String.join("\n", extraRows);
+    }
+
+    private static Deck readCsv(String csv) {
+        return DeckReader.read(csv.getBytes(StandardCharsets.UTF_8), "My animals.CSV");
+    }
+
+    private static List<String> csvProblems(String csv) {
+        return assertThrows(InvalidDeckException.class, () -> readCsv(csv)).problems();
+    }
+
+    @Test
+    void theCsvExampleMatchesTheJsonOne() throws Exception {
+        Deck json = DeckReader.read(Files.readAllBytes(Path.of("frontend/public/example-deck.json")), "a.json");
+        Deck csv = DeckReader.read(Files.readAllBytes(Path.of("frontend/public/example-deck.csv")), "a.csv");
+        assertEquals(json.attributes().stream().map(a -> a.label() + a.unit()).toList(),
+                csv.attributes().stream().map(a -> a.label() + a.unit()).toList());
+        for (int i = 0; i < json.cards().size(); i++) {
+            Card expected = json.cards().get(i);
+            Card actual = csv.cards().get(i);
+            assertEquals(expected.name() + expected.group(), actual.name() + actual.group());
+            assertEquals(json.attributes().stream().map(a -> expected.stat(a.id())).toList(),
+                    csv.attributes().stream().map(a -> actual.stat(a.id())).toList());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+            "Zed,Cat,7,70                   | Zed       | 7       | 70",
+            "\"Smith, \"\"Z\"\"\",,\"1,234,567\",5 | Smith, \"Z\" | 1234567 | 5",
+            "Zed,,7.00,\"5'10\"\"\"           | Zed       | 7       | 70",
+            "Zed,,7,5'10\"                  | Zed       | 7       | 70",
+            "Zed,,7,5’0”,,                  | Zed       | 7       | 60",
+    })
+    void csvValuesAreReadAsSpreadsheetsWriteThem(String row, String name, int power, int height) {
+        Deck deck = readCsv(csv(",,,", row, "", ",,,,"));
+        assertEquals("My animals", deck.name());
+        Card last = deck.cards().getLast();
+        assertEquals(13, deck.cards().size());
+        assertEquals(List.of(name, power, height),
+                List.of(last.name(), last.stat(deck.attributes().get(0).id()), last.stat(deck.attributes().get(1).id())));
+        assertEquals("inches", deck.attributes().get(1).unit());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+            "Bad,,1         | Row 14 (Bad): no value for Height",
+            "Bad,,1.5,1     | Row 14 (Bad): Power must be a whole number from 0 to 999,999,999",
+            "Bad,,1.000,1   | Row 14 (Bad): Power must be a whole number from 0 to 999,999,999",
+            "Bad,,-1,1      | Row 14 (Bad): Power must be a whole number from 0 to 999,999,999",
+            "Bad,,5'10,1    | Row 14 (Bad): Power must be a whole number from 0 to 999,999,999",
+            "Bad,,1000000000,1 | Row 14 (Bad): Power must be a whole number from 0 to 999,999,999",
+            "Bad,,1,5'12    | Row 14 (Bad): Height must be a whole number from 0 to 999,999,999",
+            "card1,,1,1     | Row 14 (card1): another card has the same name",
+            ",,1,1          | Row 14: the name is missing",
+            "Bad,,1,000,1   | Row 14 has more columns than the headings",
+            "\"Bad,,1,1     | Row 14 has a quote mark that is never closed",
+    })
+    void csvProblemsSayWhichRowAndWhy(String row, String problem) {
+        assertEquals(List.of(problem), csvProblems(csv(row)));
+    }
+
+    @Test
+    void csvFilesFromOtherCountriesWork() {
+        String text = csv("Zoë,,1,1").replace("\n", "\r\n");
+        for (String variant : List.of(text, text.replace(',', ';'), text.replace(',', '\t'), "\uFEFF" + text)) {
+            assertEquals("Zoë", readCsv(variant).cards().getLast().name());
+        }
+        byte[] oldExcel = text.getBytes(java.nio.charset.Charset.forName("windows-1252"));
+        assertEquals("Zoë", DeckReader.read(oldExcel, "a.csv").cards().getLast().name());
+    }
+
+    @Test
+    void filesThatAreNotCsvDecksAreRefused() {
+        assertEquals(List.of("The file is empty"), csvProblems(""));
+        assertEquals(List.of("The file is empty"), csvProblems(",,\n\n"));
+        assertEquals(List.of("The deck needs 2 to 8 attributes, but has 0", "The deck needs 12 to 100 cards, but has 0"),
+                csvProblems("hello"));
+        assertEquals("The deck needs 2 to 8 attributes, but has 1", csvProblems(csv().replaceAll(",[^,\n]*\n", "\n")).get(0));
+        assertTrue(assertThrows(InvalidDeckException.class, () -> DeckReader.read(new byte[]{'P', 'K', 3, 4}, "a.xlsx"))
+                .problems().get(0).contains("Save it as CSV"));
+        assertTrue(csvProblems("x".repeat(DeckReader.MAX_BYTES + 1)).get(0).contains("256 KB"));
+    }
+
+    @Test
+    void csvDecksAreNamedAfterTheFile() {
+        byte[] file = csv().getBytes(StandardCharsets.UTF_8);
+        assertEquals("My deck", DeckReader.read(file, ".csv").name());
+        assertEquals("a".repeat(39), DeckReader.read(file, "a".repeat(39) + "🐉🐉.csv").name());
+        assertEquals("ab", DeckReader.read(file, "a\u202Eb.csv").name());
+    }
+
+    @Test
+    void hostileCsvFilesAreRefusedQuickly() {
+        int half = DeckReader.MAX_BYTES / 2 - 10;
+        for (String file : List.of(",a".repeat(half), "a\n".repeat(half), "a,".repeat(half / 2) + "\n" + "b\n".repeat(half / 2),
+                "a,b" + " ".repeat(half) + "(", "\"\"".repeat(half))) {
+            assertTimeout(java.time.Duration.ofSeconds(5), () -> csvProblems(file));
+        }
+    }
+
     @Test
     void hugeAndDeeplyNestedFilesAreRefused() {
         assertTrue(assertThrows(InvalidDeckException.class, () -> DeckReader.read(new byte[DeckReader.MAX_BYTES + 1]))

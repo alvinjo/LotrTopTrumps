@@ -93,7 +93,16 @@ test('everyone has to continue after a round, and low can be turned off', async 
   await expect(alice.getByRole('button', { name: 'lowest wins' })).toHaveCount(0)
   await alice.getByRole('button', { name: 'Height, highest wins' }).click()
   await expect(bob.getByText('Alice picked height, highest wins.')).toBeVisible()
-  await expect(bob.getByText(/^\d+'\d+"$/)).toHaveCount(2)
+  // Both whole cards are shown, with only the stat that was compared highlighted
+  for (const page of [alice, bob]) {
+    const cards = page.getByRole('article')
+    await expect(cards).toHaveCount(2)
+    for (const card of await cards.all()) {
+      await expect(card.getByRole('listitem')).toHaveCount(6)
+      await expect(card.locator('[aria-current]')).toHaveCount(1)
+      await expect(card.locator('[aria-current]')).toContainText(/^Height\d+'\d+"$/)
+    }
+  }
 
   await alice.getByRole('button', { name: 'Continue' }).click()
   await expect(alice.getByText('Waiting for Bob')).toBeVisible()
@@ -118,8 +127,9 @@ test('the host can upload a deck, look through it and play with it', async ({ br
   const [download] = await Promise.all([
     alice.waitForEvent('download'), alice.getByRole('link', { name: 'Download an example' }).click()])
   await alice.getByLabel('Deck file').setInputFiles({
-    name: 'example.json', mimeType: 'application/json', buffer: await readFile(await download.path()) })
+    name: 'Zoo & friends.csv', mimeType: 'text/csv', buffer: await readFile(await download.path()) })
   await expect(alice.getByRole('combobox', { name: /^Deck/ })).toHaveValue('uploaded')
+  await expect(alice.locator('option:checked', { hasText: 'Zoo & friends' })).toHaveCount(1)
   await expect(alice.getByText("That deck can't be used")).toBeHidden()
 
   await bob.getByText('See all 12 cards').click()
@@ -168,8 +178,12 @@ test('the longest possible deck text fits a small phone', async ({ browser }, in
   await expect(alice.getByRole('button', { name: 'Continue' })).toBeVisible()
   await expectToFit(alice)
   await alice.waitForTimeout(300)
-  const numberHeight = await alice.getByText(/^999,999,\d+$/).first().evaluate(e => e.getBoundingClientRect().height)
-  expect(numberHeight, 'the number is on one line').toBeLessThan(40)
+  const spare = await alice.getByText(/^999,999,\d+$/).evaluateAll(numbers => numbers.map(e =>
+    e.closest('li')!.getBoundingClientRect().right - e.getBoundingClientRect().right))
+  expect(spare).toHaveLength(16)
+  expect(Math.min(...spare), 'numbers stay inside the card').toBeGreaterThanOrEqual(0)
+  const cut = await alice.getByRole('article').evaluateAll(cards => cards.map(e => e.scrollWidth - e.clientWidth))
+  expect(Math.max(...cut), 'nothing sticks out of a card').toBeLessThanOrEqual(0)
   await alice.screenshot({ path: info.outputPath('reveal.png'), fullPage: true })
 })
 
@@ -237,6 +251,22 @@ test('the game can be played with only a keyboard', async ({ browser }) => {
   await tabTo('Magic, lowest wins')
   await alice.keyboard.press('Enter')
   await expect(alice.getByText('You picked magic, lowest wins.')).toBeVisible()
+})
+
+test('six whole cards are readable on a computer', async ({ browser }, info) => {
+  const pages = [await newPlayer(browser)]
+  const invite = await create(pages[0]!, 'Player 1')
+  await pages[0]!.getByRole('combobox', { name: /^Players(?! can)/ }).selectOption('6')
+  for (let i = 2; i <= 6; i++) {
+    pages.push(await newPlayer(browser))
+    await join(pages.at(-1)!, invite, `Player ${i}`)
+  }
+  await pages[0]!.getByRole('button', { name: 'Start game' }).click()
+  await pages[0]!.getByRole('button', { name: 'Magic, highest wins' }).click()
+  await expect(pages[0]!.getByRole('article')).toHaveCount(6)
+  await expectToFit(pages[0]!)
+  await pages[0]!.waitForTimeout(300)
+  await pages[0]!.screenshot({ path: info.outputPath('reveal.png'), fullPage: true })
 })
 
 test('every screen fits a small phone with six players', async ({ browser }, info) => {

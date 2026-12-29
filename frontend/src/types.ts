@@ -104,7 +104,8 @@ export interface DeckSummary {
 }
 
 export type ClientMessage =
-  | { type: 'settings'; settings: LobbySettings }
+  /** Only has the settings to change, so quick changes can't undo each other. */
+  | { type: 'settings'; settings: Partial<LobbySettings> }
   | { type: 'start' }
   | { type: 'pick'; attributeId: string; direction: Direction }
   | { type: 'continue' }

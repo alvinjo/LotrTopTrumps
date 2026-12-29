@@ -92,7 +92,7 @@ Everything else goes over the WebSocket at `/ws`:
 | Browser to server | Server to browser |
 |---|---|
 | `connect` (lobby code and token), also used to reconnect | `state`: everything this player may see, sent after every change |
-| `settings`, `start` (also a rematch) | `error`: why something was refused |
+| `settings` (only those changing), `start` (also a rematch) | `error`: why something was refused |
 | `pick` (attribute and direction), `continue`, `leave` | |
 
 The server closes a socket with code 4000 when the browser should not reconnect.
@@ -155,6 +155,7 @@ All of them must work on phones and with a keyboard.
   a clear message.
 
 ### 5. Going public
+- CSV uploads, so decks can be made in a spreadsheet. (done)
 - Rate limits on creating, joining, uploading and messages, plus caps on lobbies and connections.
 - Name filter and a kick button for the host.
 - HTTPS, allowed-origin checks, health check, error alerts, and metrics for lobbies and games.

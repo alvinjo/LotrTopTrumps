@@ -1,22 +1,18 @@
-import { formatStat } from './formatStat'
+import { PlayingCard } from './PlayingCard'
 import type { LobbyState, Round } from './types'
 
-/** Everyone's cards from a round, compared on the stat that was picked. */
+/** Everyone's whole cards from a round, winner first, with the stat that was picked highlighted. */
 export function RoundCards({ state, round }: { state: LobbyState; round: Round }) {
-  const attribute = state.game?.attributes.find(a => a.id === round.selection.attributeId)
+  const cards = [...round.cards].sort((a, b) =>
+    Number(b.playerId === round.winnerId) - Number(a.playerId === round.winnerId))
   return (
-    <ul className="reveal">
-      {attribute && round.cards.map(({ playerId, name, card }) => {
-        const { value, unit } = formatStat(card, attribute)
-        return (
-          <li key={playerId} className={playerId === round.winnerId ? 'won' : ''}>
-            <span className="who">{playerId === state.you ? 'You' : name}</span>
-            <strong>{card.name}</strong>
-            <span className={value.length > 7 ? 'big long' : 'big'}>{value}</span>
-            <span className="stat">{unit ?? attribute.label}</span>
-          </li>
-        )
-      })}
+    <ul className={cards.length > 4 ? 'reveal many' : 'reveal'}>
+      {cards.map(({ playerId, name, card }) => (
+        <li key={playerId} className={playerId === round.winnerId ? 'won' : ''}>
+          <PlayingCard card={card} attributes={state.game?.attributes ?? []}
+            owner={playerId === state.you ? 'You' : name} highlight={round.selection.attributeId} />
+        </li>
+      ))}
     </ul>
   )
 }

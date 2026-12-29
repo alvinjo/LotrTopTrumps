@@ -14,7 +14,9 @@ import toptrumps.lobby.LobbyException;
 import toptrumps.lobby.LobbyService;
 import toptrumps.lobby.LobbySettings;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,9 +31,13 @@ class LobbySocketHandler extends TextWebSocketHandler {
     private static final long PING_EVERY_MILLIS = 10_000;
     private static final long SILENT_AFTER_MILLIS = 25_000;
 
-    /** Fields that a message type doesn't use are null. */
+    /**
+     * Fields that a message type doesn't use are null.
+     *
+     * @param settings only the ones to change
+     */
     record ClientMessage(String type, String code, String token, String attributeId, Direction direction,
-                         LobbySettings settings) {
+                         JsonNode settings) {
     }
 
     private static class Client {
@@ -126,13 +132,22 @@ class LobbySocketHandler extends TextWebSocketHandler {
             throw new LobbyException(LobbyException.Code.INVALID, "Connect to a lobby first");
         }
         switch (message.type()) {
-            case "settings" -> lobby.changeSettings(client.token, message.settings());
+            case "settings" -> lobby.changeSettings(client.token, current -> merge(current, message.settings()));
             case "start" -> lobby.start(client.token);
             case "pick" -> lobby.pick(client.token, new Selection(message.attributeId(), message.direction()));
             case "continue" -> lobby.continueGame(client.token);
             case "leave" -> lobby.leave(client.token);
             default -> throw unknownMessage();
         }
+    }
+
+    private LobbySettings merge(LobbySettings current, JsonNode changes) {
+        if (!(changes instanceof ObjectNode fields)) {
+            throw new LobbyException(LobbyException.Code.INVALID, "The settings are missing");
+        }
+        ObjectNode merged = json.valueToTree(current);
+        merged.setAll(fields);
+        return json.treeToValue(merged, LobbySettings.class);
     }
 
     private void connect(Client client, ClientMessage message) {

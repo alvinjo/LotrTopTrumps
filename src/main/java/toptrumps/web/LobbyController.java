@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import toptrumps.deck.Attribute;
@@ -82,14 +83,19 @@ class LobbyController {
         return lobbies.get(code).deck(token);
     }
 
-    /** The body is the deck file itself. It is read by hand so that huge files can be cut short. */
+    /**
+     * The body is the deck file itself. It is read by hand so that huge files can be cut short.
+     *
+     * @param file the file's name, which says whether it is CSV or JSON
+     */
     @PostMapping("/lobbies/{code}/deck")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void uploadDeck(@PathVariable String code, @RequestHeader(TOKEN) String token, InputStream body)
+    void uploadDeck(@PathVariable String code, @RequestHeader(TOKEN) String token,
+                    @RequestParam(defaultValue = "") String file, InputStream body)
             throws IOException {
         Lobby lobby = lobbies.get(code);
         lobby.checkCanUpload(token);
-        lobby.uploadDeck(token, DeckReader.read(body.readNBytes(DeckReader.MAX_BYTES + 1)));
+        lobby.uploadDeck(token, DeckReader.read(body.readNBytes(DeckReader.MAX_BYTES + 1), file));
     }
 
     @ExceptionHandler

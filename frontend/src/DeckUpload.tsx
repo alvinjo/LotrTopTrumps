@@ -33,9 +33,15 @@ export function DeckUpload({ seat, isPublic, disabled }: { seat: Seat; isPublic:
         <button disabled={disabled || busy || isPublic} onClick={() => input.current?.click()}>
           {busy ? 'Uploading' : 'Upload your own deck'}
         </button>
-        <a href="/example-deck.json" download>Download an example</a>
+        <a href="/example-deck.csv" download>Download an example</a>
       </div>
-      <input ref={input} type="file" accept=".json,application/json" hidden onChange={upload} aria-label="Deck file" />
+      {!isPublic && (
+        <p className="muted">
+          Make it in a spreadsheet and save it as CSV, with one row for each card.
+          {' '}<a href="/example-deck.json" download>JSON</a> works too.
+        </p>
+      )}
+      <input ref={input} type="file" accept=".csv,.json,text/csv,application/json" hidden onChange={upload} aria-label="Deck file" />
       {isPublic && <p className="muted">Only for private lobbies. Change who can join to use your own deck.</p>}
       <div role="alert">
         {error && (

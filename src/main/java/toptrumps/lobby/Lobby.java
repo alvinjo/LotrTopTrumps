@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
 /**
@@ -126,8 +127,10 @@ public class Lobby {
         remove(member(token), "You left the lobby");
     }
 
-    public synchronized void changeSettings(String token, LobbySettings newSettings) {
+    /** @param change makes the new settings from the current ones, so quick changes can't undo each other */
+    public synchronized void changeSettings(String token, UnaryOperator<LobbySettings> change) {
         checkHostBetweenGames(token);
+        LobbySettings newSettings = change.apply(settings);
         if (newSettings == null) {
             throw new LobbyException(Code.INVALID, "The settings are missing");
         }

@@ -60,15 +60,14 @@ export function LobbyScreen({ seat, state, canAct, send }: Props) {
   )
 }
 
-function Settings({ state, disabled, onChange }: {
+function Settings({ state, disabled, onChange: change }: {
   state: LobbyState
   disabled: boolean
-  onChange: (settings: LobbySettings) => void
+  onChange: (change: Partial<LobbySettings>) => void
 }) {
   const { settings } = state
   const [decks, setDecks] = useState<DeckSummary[]>([])
   useEffect(() => { getDecks().then(setDecks, () => {}) }, [])
-  const change = (part: Partial<LobbySettings>) => onChange({ ...settings, ...part })
 
   return (
     <fieldset className="settings" disabled={disabled}>

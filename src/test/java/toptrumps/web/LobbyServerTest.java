@@ -205,6 +205,19 @@ class LobbyServerTest {
     }
 
     @Test
+    void quickSettingsChangesDoNotUndoEachOther() throws Exception {
+        Browser host = new Browser(create("Alice", 2, "PRIVATE"), false);
+        host.say("{\"type\":\"settings\",\"settings\":{\"players\":6}}");
+        host.say("{\"type\":\"settings\",\"settings\":{\"roundLimit\":null}}");
+        host.say("{\"type\":\"settings\",\"settings\":{\"allowLow\":false}}");
+        JsonNode settings = host.waitFor(m -> m.path("settings").path("allowLow").isBoolean()
+                && !m.get("settings").get("allowLow").asBoolean()).get("settings");
+        assertEquals(6, settings.get("players").asInt());
+        assertTrue(settings.get("roundLimit").isNull());
+        assertEquals("lotr", settings.get("deckId").asString());
+    }
+
+    @Test
     void decksCanBeUploadedAndBadOnesAreExplained() throws Exception {
         JsonNode host = create("Host", 2, "PRIVATE");
         String token = host.get("token").asString();

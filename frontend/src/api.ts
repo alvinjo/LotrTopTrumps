@@ -41,9 +41,9 @@ export const joinLobby = (code: string, name: string) => post<Seat>(`${lobbyPath
 export const getLobbyDeck = (seat: Seat) => get<Deck>(`${lobbyPath(seat.code)}/deck`, { 'X-Player-Token': seat.token })
 
 export async function uploadDeck(seat: Seat, file: File): Promise<void> {
-  await request(`${lobbyPath(seat.code)}/deck`, {
+  await request(`${lobbyPath(seat.code)}/deck?file=${encodeURIComponent(file.name)}`, {
     method: 'POST',
-    headers: { 'X-Player-Token': seat.token, 'Content-Type': 'application/json' },
+    headers: { 'X-Player-Token': seat.token, 'Content-Type': 'application/octet-stream' },
     body: file,
   })
 }
