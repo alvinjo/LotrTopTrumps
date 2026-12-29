@@ -1,184 +1,209 @@
 package toptrumps.game;
 
-import toptrumps.deck.DeckManager;
-import toptrumps.player.Player;
+import toptrumps.deck.Card;
+import toptrumps.deck.Deck;
 
-import java.util.*;
-import java.util.concurrent.CyclicBarrier;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.random.RandomGenerator;
 
-import static toptrumps.constants.Constants.*;
-
+/**
+ * The rules of one game. Players are identified by ids chosen by the caller.
+ * Not thread safe: callers must make sure only one thread uses a game at a time.
+ */
 public class Game {
 
-    private static CyclicBarrier barrier;
-    private static List<Player> playerList;
-    private static boolean[] activePlayers;
-    private static int whosTurnIsIt;
-    private static int roundNumber;
+    public static final int MIN_PLAYERS = 2;
+    public static final int MAX_PLAYERS = 6;
+    public static final int MAX_ROUNDS = 200;
 
-    public Game(int numOfPlayers){
-        barrier = createBarrier(numOfPlayers);
-        playerList = new ArrayList<>();
-        activePlayers = new boolean[numOfPlayers];
-        Arrays.fill(activePlayers, Boolean.TRUE);
-        whosTurnIsIt = 0;
-        roundNumber = -1; //waiting for logins also trips the barrier, which brings this to 0
+    private final Deck deck;
+    private final int roundLimit;
+    private final List<String> seats;
+    private final Map<String, Deque<Card>> hands = new LinkedHashMap<>(); //only players still in the game
+    private final List<Card> pile = new ArrayList<>();
+    private String currentPlayer;
+    private int roundsPlayed = 0;
+    private Outcome outcome;
+
+    /** Shuffles the deck and deals it as evenly as possible. The first player in the list goes first. */
+    public Game(Deck deck, List<String> players, int roundLimit, RandomGenerator random) {
+        this(deck, deal(deck, players, random), roundLimit);
     }
 
-    private static CyclicBarrier createBarrier(int size){
-        return new CyclicBarrier(size, Game::endRound);
-    }
-
-    //Everything that changes the state of the game happens here, while every player is
-    //waiting at the barrier. Otherwise a slow thread could see the result of a round
-    //before starting it, and leave the others waiting for it forever
-    private static void endRound(){
-        incrementRoundNumber();
-        if(roundNumber > 0){ //0 means everyone has just logged in and has no cards yet
-            getWhosTurnIsIt().playSelection();
-            dropDisconnectedPlayers();
+    /** Starts from hands that have already been dealt. The first card in each list is the top one. */
+    Game(Deck deck, Map<String, List<Card>> dealt, int roundLimit) {
+        if (dealt.size() < MIN_PLAYERS || dealt.size() > MAX_PLAYERS) {
+            throw new IllegalArgumentException("A game needs " + MIN_PLAYERS + " to " + MAX_PLAYERS + " players");
         }
-        makeBarrierChanges();
+        if (roundLimit < 1 || roundLimit > MAX_ROUNDS) {
+            throw new IllegalArgumentException("The round limit must be 1 to " + MAX_ROUNDS);
+        }
+        dealt.forEach((player, cards) -> {
+            if (cards.isEmpty()) {
+                throw new IllegalArgumentException("There are not enough cards for every player");
+            }
+            hands.put(player, new ArrayDeque<>(cards));
+        });
+        this.deck = deck;
+        this.roundLimit = roundLimit;
+        this.seats = List.copyOf(hands.keySet());
+        this.currentPlayer = seats.get(0);
     }
 
-    private static void dropDisconnectedPlayers(){
-        List<Player> dropped = new ArrayList<>();
-        for (int i = 0; i < activePlayers.length; i++) {
-            if(activePlayers[i] && !playerList.get(i).isConnected()){
-                activePlayers[i] = false;
-                dropped.add(playerList.get(i));
+    private static Map<String, List<Card>> deal(Deck deck, List<String> players, RandomGenerator random) {
+        Map<String, List<Card>> dealt = new LinkedHashMap<>();
+        for (String player : players) {
+            if (dealt.put(player, new ArrayList<>()) != null) {
+                throw new IllegalArgumentException("Player " + player + " is listed twice");
             }
         }
+        List<Card> cards = new ArrayList<>(deck.cards());
+        Collections.shuffle(cards, java.util.Random.from(random));
+        for (int i = 0; i < cards.size() && !players.isEmpty(); i++) {
+            dealt.get(players.get(i % players.size())).add(cards.get(i));
+        }
+        return dealt;
+    }
 
-        List<Player> remaining = getActivePlayers();
-        if(dropped.isEmpty() || remaining.isEmpty()){
+    /** Plays a round with the current player's selection. */
+    public RoundResult play(String player, Selection selection) {
+        if (isOver()) {
+            throw new IllegalStateException("The game is over");
+        }
+        if (!player.equals(currentPlayer)) {
+            throw new IllegalStateException("It is not this player's turn");
+        }
+        if (selection.direction() == null || !deck.hasAttribute(selection.attributeId())) {
+            throw new IllegalArgumentException("Not a valid selection");
+        }
+
+        Map<String, Card> played = new LinkedHashMap<>();
+        hands.forEach((p, hand) -> played.put(p, hand.removeFirst()));
+        roundsPlayed++;
+
+        Optional<String> winner = findWinner(played, selection);
+        if (winner.isPresent()) {
+            Deque<Card> hand = hands.get(winner.get());
+            played.forEach((p, card) -> {
+                if (!p.equals(winner.get())) {
+                    hand.addLast(card);
+                }
+            });
+            hand.addAll(pile);
+            pile.clear();
+            hand.addLast(played.get(winner.get()));
+        } else {
+            pile.addAll(played.values());
+        }
+
+        List<String> eliminated = hands.keySet().stream().filter(p -> hands.get(p).isEmpty()).toList();
+        eliminated.forEach(hands::remove);
+
+        //After a tie the same player goes again, if they still have cards
+        if (winner.isPresent() || !hands.containsKey(currentPlayer)) {
+            passTurn();
+        }
+        checkIfOver();
+        return new RoundResult(roundsPlayed, selection, Collections.unmodifiableMap(played), winner, eliminated);
+    }
+
+    private static Optional<String> findWinner(Map<String, Card> played, Selection selection) {
+        Collection<Card> cards = played.values();
+        var stats = cards.stream().mapToInt(c -> c.stat(selection.attributeId()));
+        int best = (selection.direction() == Direction.HIGH ? stats.max() : stats.min()).orElseThrow();
+
+        List<String> winners = played.keySet().stream()
+                .filter(p -> played.get(p).stat(selection.attributeId()) == best)
+                .toList();
+        return winners.size() == 1 ? Optional.of(winners.get(0)) : Optional.empty();
+    }
+
+    /** Takes a player out of the game. Their cards are removed from play. */
+    public void removePlayer(String player) {
+        if (isOver() || hands.remove(player) == null) {
             return;
         }
-        for (Player p : dropped) {
-            DeckManager.shareOutCards(p, remaining);
-            remaining.forEach(r -> r.printOut(PLAYER_LEFT_MESSAGE(p.getUsername())));
+        if (player.equals(currentPlayer)) {
+            passTurn();
         }
-        if(!activePlayers[whosTurnIsIt]){
-            incrementWhosTurnIsIt();
-        }
+        checkIfOver();
     }
 
-    public static void dealCards(){
-        DeckManager.dealCards(playerList);
+    /** Used when a player runs out of time. */
+    public Selection randomSelection(RandomGenerator random) {
+        String attribute = deck.attributes().get(random.nextInt(deck.attributes().size())).id();
+        return new Selection(attribute, random.nextBoolean() ? Direction.HIGH : Direction.LOW);
     }
 
-
-    public static void displayWinnerOfRound(Player winner){
-        List<Player> activePlayers = getActivePlayers();
-        for (Player p : activePlayers) {
-            if(p.equals(winner)){
-                p.printOut(ROUND_WIN_MESSAGE);
-            }else{
-                p.printOut(ROUND_LOSE_MESSAGE(winner.getUsername()));
+    private void passTurn() {
+        int seat = seats.indexOf(currentPlayer);
+        for (int i = 1; i <= seats.size(); i++) {
+            String next = seats.get((seat + i) % seats.size());
+            if (hands.containsKey(next)) {
+                currentPlayer = next;
+                return;
             }
         }
     }
 
-    public static void displayDrawResult(){
-        List<Player> activePlayers = getActivePlayers();
-        activePlayers.forEach(p -> p.printOut(ROUND_DRAW_MESSAGE));
-    }
-
-
-    public static Player getWhosTurnIsIt() {
-        return playerList.get(whosTurnIsIt);
-    }
-
-
-    public static void removeLosers(){
-        List<Player> players = new ArrayList<>(playerList);
-        for (int i = 0; i < players.size(); i++) {
-            if(players.get(i).getDeck().size()==0){
-                activePlayers[i] = false;
-            }
+    private void checkIfOver() {
+        if (hands.isEmpty()) {
+            outcome = new Outcome(Outcome.Reason.NOBODY_LEFT, Optional.empty());
+        } else if (hands.size() == 1) {
+            outcome = new Outcome(Outcome.Reason.LAST_PLAYER_LEFT, Optional.of(activePlayers().get(0)));
+        } else if (roundsPlayed == roundLimit) {
+            outcome = new Outcome(Outcome.Reason.ROUND_LIMIT, playerWithMostCards());
         }
     }
 
-    public static void incrementWhosTurnIsIt(){
-        if(whosTurnIsIt + 1 == activePlayers.length){
-            for (int i = 0; i < activePlayers.length; i++) {
-                if(activePlayers[i]){
-                    whosTurnIsIt = i;
-                    break;
-                }
-            }
-        }else{
-            for (int i = whosTurnIsIt+1; i < activePlayers.length; i++) {
-                if(activePlayers[i]){
-                    whosTurnIsIt = i;
-                    break;
-                }else{
-                    for (int j = 0; j < activePlayers.length; j++) {
-                        if(activePlayers[j]){
-                            whosTurnIsIt = j;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
+    private Optional<String> playerWithMostCards() {
+        int most = hands.values().stream().mapToInt(Deque::size).max().orElseThrow();
+        List<String> leaders = hands.keySet().stream().filter(p -> cardCount(p) == most).toList();
+        return leaders.size() == 1 ? Optional.of(leaders.get(0)) : Optional.empty();
     }
 
-
-    public static synchronized boolean addPlayerToList(Player player){
-        if(playerList.size() == activePlayers.length){
-            return false;
-        }
-        playerList.add(player);
-        return true;
+    public boolean isOver() {
+        return outcome != null;
     }
 
-    public static CyclicBarrier getBarrier() {
-        return barrier;
+    /** Empty until the game is over. */
+    public Optional<Outcome> outcome() {
+        return Optional.ofNullable(outcome);
     }
 
-    private static void makeBarrierChanges(){
-        int size = (int) getNumOfActivePlayers();
-        if(size > 0 && size != barrier.getParties()){
-            barrier = createBarrier(size);
-        }
+    /** Whose turn it is. Empty once the game is over. */
+    public Optional<String> currentPlayer() {
+        return isOver() ? Optional.empty() : Optional.of(currentPlayer);
     }
 
-    public static List<Player> getActivePlayers(){
-        List<Player> active = new ArrayList<>();
-        for (int i = 0; i < activePlayers.length; i++) {
-            if(activePlayers[i]){
-                active.add(playerList.get(i));
-            }
-        }
-        return active;
+    /** Players who still have cards and have not left, in seat order. */
+    public List<String> activePlayers() {
+        return List.copyOf(hands.keySet());
     }
 
-    public static long getNumOfActivePlayers(){
-        int count = 0;
-        for (boolean activePlayer : activePlayers) {
-            if (activePlayer) {
-                count++;
-            }
-        }
-        return count;
+    /** Empty if the player is out of the game. */
+    public Optional<Card> topCard(String player) {
+        return Optional.ofNullable(hands.get(player)).map(Deque::peekFirst);
     }
 
-    public static boolean checkIfActive(Player player) {
-        for (int i = 0; i < playerList.size(); i++) {
-            if(playerList.get(i).equals(player)){
-                return activePlayers[i];
-            }
-        }
-        return false;
+    public int cardCount(String player) {
+        Deque<Card> hand = hands.get(player);
+        return hand == null ? 0 : hand.size();
     }
 
-    public static boolean roundLimitNotReached(){
-        return roundNumber != ROUND_LIMIT;
+    public int pileSize() {
+        return pile.size();
     }
 
-    private static void incrementRoundNumber(){
-        roundNumber++;
+    public int roundsPlayed() {
+        return roundsPlayed;
     }
-
 }

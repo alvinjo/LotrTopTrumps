@@ -1,6 +1,0 @@
-{"name":"Frodo Baggins", "culture":"Hobbit", "factfile":"", "resistance":1, "age":50, "resilience":7, "ferocity":30, "magic":4, "height":5}
-{"name":"The One Ring", "culture":"By Sauron", "factfile":"", "resistance":0, "age":4859, "resilience":7, "ferocity":0, "magic":20, "height":5}
-{"name":"Meriadoc Brandybuck", "culture":"Hobbit", "factfile":"", "resistance":2, "age":36, "resilience":9, "ferocity":42, "magic":1, "height":5}
-{"name":"Samwise Gamgee", "culture":"Hobbit", "factfile":"", "resistance":3, "age":38, "resilience":10, "ferocity":45, "magic":1, "height":5}
-{"name":"Gollum", "culture":"Hobbit", "factfile":"", "resistance":0, "age":589, "resilience":4, "ferocity":47, "magic":4, "height":5}
-{"name":"Smeagol", "culture":"Hobbit", "factfile":"", "resistance":0, "age":50, "resilience":5, "ferocity":24, "magic":1, "height":5}
