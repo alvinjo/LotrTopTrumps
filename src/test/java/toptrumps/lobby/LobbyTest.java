@@ -2,6 +2,8 @@ package toptrumps.lobby;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import toptrumps.deck.Attribute;
 import toptrumps.deck.Card;
 import toptrumps.deck.Deck;
@@ -27,7 +29,8 @@ class LobbyTest {
 
     private final FakeTimers timers = new FakeTimers();
     private final LobbyService service = new LobbyService(new DeckCatalog(),
-            new LobbyTimings(Duration.ofSeconds(20), Duration.ofSeconds(35), REVEAL, Duration.ofMinutes(15)), timers);
+            new LobbyTimings(Duration.ofSeconds(20), Duration.ofSeconds(35), REVEAL, Duration.ofMinutes(15)), timers,
+            new Limits(200, 0, 0, 0, 0, 0, 0, 0));
     private Lobby lobby;
 
     private static LobbySettings settings(int players, Visibility visibility) {
@@ -77,13 +80,13 @@ class LobbyTest {
     }
 
     private Player create(int players) {
-        Seat seat = service.create("Host", settings(players, Visibility.PUBLIC));
+        Seat seat = service.create("Host", settings(players, Visibility.PUBLIC), "host");
         lobby = service.get(seat.code());
         return new Player(seat);
     }
 
     private Player join(String name) {
-        return new Player(lobby.join(name));
+        return new Player(lobby.join(name, "somewhere"));
     }
 
     private static void assertRefused(Code code, Executable action) {
@@ -109,15 +112,15 @@ class LobbyTest {
     @Test
     void joiningIsRefusedWhenItShouldBe() {
         Player host = create(2);
-        assertRefused(Code.NAME_TAKEN, () -> lobby.join(" host "));
-        assertRefused(Code.INVALID, () -> lobby.join(null));
-        assertRefused(Code.INVALID, () -> lobby.join("  "));
-        assertRefused(Code.INVALID, () -> lobby.join("<b>hi</b>"));
-        assertRefused(Code.INVALID, () -> lobby.join("sixteenletters16"));
+        assertRefused(Code.NAME_TAKEN, () -> lobby.join(" host ", "somewhere"));
+        assertRefused(Code.INVALID, () -> lobby.join(null, "somewhere"));
+        assertRefused(Code.INVALID, () -> lobby.join("  ", "somewhere"));
+        assertRefused(Code.INVALID, () -> lobby.join("<b>hi</b>", "somewhere"));
+        assertRefused(Code.INVALID, () -> lobby.join("sixteenletters16", "somewhere"));
         join("Guest");
-        assertRefused(Code.FULL, () -> lobby.join("Third"));
+        assertRefused(Code.FULL, () -> lobby.join("Third", "somewhere"));
         lobby.start(host.seat.token());
-        assertRefused(Code.IN_PROGRESS, () -> lobby.join("Third"));
+        assertRefused(Code.IN_PROGRESS, () -> lobby.join("Third", "somewhere"));
         assertRefused(Code.NOT_FOUND, () -> service.get("NOPE22"));
     }
 
@@ -129,12 +132,12 @@ class LobbyTest {
 
     @Test
     void failedCreateLeavesNothingBehind() {
-        assertRefused(Code.INVALID, () -> service.create("", settings(2, Visibility.PUBLIC)));
-        assertRefused(Code.INVALID, () -> service.create("Host", settings(7, Visibility.PUBLIC)));
-        assertRefused(Code.INVALID, () -> service.create("Host", null));
-        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "nope", 20, Visibility.PUBLIC, true)));
-        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "lotr", 15, Visibility.PUBLIC, true)));
-        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "lotr", 20, null, true)));
+        assertRefused(Code.INVALID, () -> service.create("", settings(2, Visibility.PUBLIC), "host"));
+        assertRefused(Code.INVALID, () -> service.create("Host", settings(7, Visibility.PUBLIC), "host"));
+        assertRefused(Code.INVALID, () -> service.create("Host", null, "host"));
+        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "nope", 20, Visibility.PUBLIC, true), "host"));
+        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "lotr", 15, Visibility.PUBLIC, true), "host"));
+        assertRefused(Code.INVALID, () -> service.create("Host", new LobbySettings(2, "lotr", 20, null, true), "host"));
         assertEquals(0, service.count());
         assertEquals(0, timers.waiting());
     }
@@ -190,6 +193,70 @@ class LobbyTest {
         assertRefused(Code.NOT_FOUND, () -> lobby.leave(host.seat.token()));
     }
 
+    @Test
+    void removedPlayersCannotComeBack() {
+        Player host = create(3);
+        Player guest = join("Guest");
+        assertRefused(Code.NOT_HOST, () -> lobby.kick(guest.seat.token(), host.seat.playerId()));
+        assertRefused(Code.INVALID, () -> lobby.kick(host.seat.token(), host.seat.playerId()));
+        lobby.kick(host.seat.token(), "nobody");
+        lobby.kick(host.seat.token(), guest.seat.playerId());
+        assertEquals("The host removed you from the lobby", guest.closedBecause);
+        assertEquals(List.of("Host"), host.names());
+        assertRefused(Code.NOT_FOUND, () -> lobby.connect(guest.seat.token(), guest));
+        assertRefused(Code.REMOVED, () -> lobby.join("Another name", "somewhere"));
+        lobby.join("Friend", "elsewhere");
+    }
+
+    @Test
+    void removingSomeoneFromTheHostsHomeDoesNotBlockIt() {
+        Player host = create(3);
+        Seat sibling = lobby.join("Sibling", "host");
+        lobby.kick(host.seat.token(), sibling.playerId());
+        lobby.join("Parent", "host");
+    }
+
+    @Test
+    void removingAPlayerDuringTheirTurnMovesTheGameOn() {
+        Player host = create(3);
+        Player second = join("Second");
+        join("Third");
+        lobby.start(host.seat.token());
+        Player picker = host.myTurn() ? host : second;
+        if (picker == host) { //the first player starts, so make it someone else's turn
+            lobby.kick(host.seat.token(), second.seat.playerId());
+            assertEquals(Phase.PLAYING, host.view.phase());
+            assertEquals(2, host.view.players().size());
+        }
+        String other = host.view.players().get(1).id();
+        lobby.kick(host.seat.token(), other);
+        assertEquals(Phase.FINISHED, host.view.phase());
+    }
+
+    @Test
+    void thereIsALimitOnLobbies() {
+        for (int i = 0; i < 200; i++) {
+            create(2);
+        }
+        assertRefused(Code.TOO_MANY, () -> service.create("Host", settings(2, Visibility.PUBLIC), "host"));
+        lobby.close("Finished");
+        create(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fuck", "xXfuckerXx", "F u c k", "f_u_c_k", "fuuuuck", "sh1t", "Shit99", "FÜCK", "big shit"})
+    void offensiveNamesAreRefused(String name) {
+        create(2);
+        assertRefused(Code.INVALID, () -> lobby.join(name, "somewhere"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Yoshito", "Nazir", "Scunthorpe", "Cooney", "Nigeria", "Mish Itoh", "Dick", "J R R", "Zoë 7", "Atwater", "Bob 1000"})
+    void ordinaryNamesAreAllowed(String name) {
+        create(2);
+        lobby.join(name, "somewhere");
+    }
+
     // Uploaded decks
 
     private static Deck smallDeck(String name) {
@@ -236,7 +303,7 @@ class LobbyTest {
         assertRefused(Code.INVALID, () -> lobby.changeSettings(host.seat.token(),current -> 
                 new LobbySettings(2, "uploaded", 20, Visibility.PUBLIC, true)));
         assertEquals(Visibility.PRIVATE, host.view.settings().visibility());
-        assertRefused(Code.INVALID, () -> service.create("Host", uploaded));
+        assertRefused(Code.INVALID, () -> service.create("Host", uploaded, "host"));
     }
 
     // Playing
@@ -479,7 +546,7 @@ class LobbyTest {
     @Test
     void someoneWhoNeverConnectsIsDropped() {
         Player host = create(3);
-        lobby.join("Ghost");
+        lobby.join("Ghost", "somewhere");
         assertEquals(2, host.view.players().size());
         seconds(timers, 36);
         assertEquals(List.of("Host"), host.names());
@@ -553,7 +620,7 @@ class LobbyTest {
         seconds(timers, 36);
         assertEquals(0, service.count());
         assertEquals(0, timers.waiting());
-        assertRefused(Code.NOT_FOUND, () -> lobby.join("Late"));
+        assertRefused(Code.NOT_FOUND, () -> lobby.join("Late", "somewhere"));
     }
 
     @Test

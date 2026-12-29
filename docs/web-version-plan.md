@@ -93,7 +93,7 @@ Everything else goes over the WebSocket at `/ws`:
 |---|---|
 | `connect` (lobby code and token), also used to reconnect | `state`: everything this player may see, sent after every change |
 | `settings` (only those changing), `start` (also a rematch) | `error`: why something was refused |
-| `pick` (attribute and direction), `continue`, `leave` | |
+| `pick` (attribute and direction), `continue`, `kick` (player id, host only), `leave` | |
 
 The server closes a socket with code 4000 when the browser should not reconnect.
 
@@ -156,10 +156,11 @@ All of them must work on phones and with a keyboard.
 
 ### 5. Going public
 - CSV uploads, so decks can be made in a spreadsheet. (done)
-- Rate limits on creating, joining, uploading and messages, plus caps on lobbies and connections.
-- Name filter and a kick button for the host.
+- Rate limits on creating, joining, uploading and messages, plus caps on lobbies and connections. (done)
+- Name filter and a kick button for the host. (done)
 - HTTPS, allowed-origin checks, health check, error alerts, and metrics for lobbies and games.
-- Choose a host, then set up automatic builds and deploys.
+  (written, but not yet run on a server: see [going live](going-live.md))
+- Choose a host, then set up automatic builds and deploys. (written, not yet run)
 - **Done when:** a load test at the lobby cap stays responsive and the limits hold.
 
 ## Heights in the LOTR deck

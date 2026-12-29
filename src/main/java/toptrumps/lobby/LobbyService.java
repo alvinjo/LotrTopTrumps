@@ -21,15 +21,20 @@ public class LobbyService {
     private final DeckCatalog decks;
     private final LobbyTimings timings;
     private final Timers timers;
+    private final Limits limits;
 
-    public LobbyService(DeckCatalog decks, LobbyTimings timings, Timers timers) {
+    public LobbyService(DeckCatalog decks, LobbyTimings timings, Timers timers, Limits limits) {
         this.decks = decks;
         this.timings = timings;
         this.timers = timers;
+        this.limits = limits;
     }
 
     /** Creates a lobby with this player as the host. */
-    public Seat create(String hostName, LobbySettings settings) {
+    public Seat create(String hostName, LobbySettings settings, String address) {
+        if (lobbies.size() >= limits.lobbies()) {
+            throw new LobbyException(LobbyException.Code.TOO_MANY, "The site is full right now. Try again in a few minutes");
+        }
         if (settings == null) {
             throw new LobbyException(LobbyException.Code.INVALID, "The settings are missing");
         }
@@ -38,7 +43,7 @@ public class LobbyService {
             lobby = new Lobby(newCode(), settings, decks, timings, timers, l -> lobbies.remove(l.code(), l));
         } while (lobbies.putIfAbsent(lobby.code(), lobby) != null);
         try {
-            return lobby.join(hostName);
+            return lobby.join(hostName, address);
         } catch (LobbyException e) {
             lobby.close("Could not create the lobby");
             throw e;
@@ -60,6 +65,11 @@ public class LobbyService {
 
     public int count() {
         return lobbies.size();
+    }
+
+    /** How many lobbies have a game going. */
+    public long playing() {
+        return lobbies.values().stream().filter(Lobby::isPlaying).count();
     }
 
     private String newCode() {

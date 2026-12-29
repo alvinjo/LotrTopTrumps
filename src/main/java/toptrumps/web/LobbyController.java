@@ -1,5 +1,6 @@
 package toptrumps.web;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -68,14 +69,14 @@ class LobbyController {
 
     @PostMapping("/lobbies")
     @ResponseStatus(HttpStatus.CREATED)
-    Seat create(@RequestBody CreateRequest request) {
-        return lobbies.create(request.name(), request.settings());
+    Seat create(@RequestBody CreateRequest request, HttpServletRequest http) {
+        return lobbies.create(request.name(), request.settings(), ClientAddress.of(http));
     }
 
     @PostMapping("/lobbies/{code}/players")
     @ResponseStatus(HttpStatus.CREATED)
-    Seat join(@PathVariable String code, @RequestBody JoinRequest request) {
-        return lobbies.get(code).join(request.name());
+    Seat join(@PathVariable String code, @RequestBody JoinRequest request, HttpServletRequest http) {
+        return lobbies.get(code).join(request.name(), ClientAddress.of(http));
     }
 
     @GetMapping("/lobbies/{code}/deck")
@@ -109,8 +110,9 @@ class LobbyController {
         HttpStatus status = switch (e.code()) {
             case INVALID -> HttpStatus.BAD_REQUEST;
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case NOT_HOST, NOT_YOUR_TURN -> HttpStatus.FORBIDDEN;
+            case NOT_HOST, NOT_YOUR_TURN, REMOVED -> HttpStatus.FORBIDDEN;
             case FULL, NAME_TAKEN, IN_PROGRESS -> HttpStatus.CONFLICT;
+            case TOO_MANY -> HttpStatus.TOO_MANY_REQUESTS;
         };
         return ResponseEntity.status(status).body(ErrorMessage.of(e));
     }

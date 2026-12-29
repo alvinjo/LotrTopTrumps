@@ -61,7 +61,9 @@ button.primary:focus-visible { outline-color: var(--text); }
 .lobbies li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.8rem; align-items: center; }
 .lobbies .muted { display: block; font-size: 0.95rem; }
 .seats { display: grid; gap: 0.5rem; }
-.seats li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.6rem 0.8rem; border-radius: 0.55rem; background: var(--table); }
+.seats li { display: flex; align-items: center; gap: 1rem; padding: 0.6rem 0.8rem; border-radius: 0.55rem; background: var(--table); }
+.seats .muted { margin-left: auto; }
+.seats .remove { min-height: 2.2rem; padding: 0.1rem 0.7rem; margin: -0.2rem -0.3rem -0.2rem 0; }
 .seats .empty { background: none; border: 1px dashed var(--line); color: var(--muted); }
 .settings { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; }
 

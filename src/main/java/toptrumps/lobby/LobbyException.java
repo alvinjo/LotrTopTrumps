@@ -4,7 +4,7 @@ package toptrumps.lobby;
 public class LobbyException extends RuntimeException {
 
     public enum Code {
-        INVALID, NOT_FOUND, FULL, NAME_TAKEN, IN_PROGRESS, NOT_HOST, NOT_YOUR_TURN
+        INVALID, NOT_FOUND, FULL, NAME_TAKEN, IN_PROGRESS, NOT_HOST, NOT_YOUR_TURN, REMOVED, TOO_MANY
     }
 
     private final Code code;

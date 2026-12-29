@@ -9,6 +9,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import toptrumps.game.Direction;
 import toptrumps.game.Selection;
+import toptrumps.lobby.Limits;
 import toptrumps.lobby.Lobby;
 import toptrumps.lobby.LobbyException;
 import toptrumps.lobby.LobbyService;
@@ -28,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 class LobbySocketHandler extends TextWebSocketHandler {
 
+    private static final String ADDRESS = "address";
     private static final long PING_EVERY_MILLIS = 10_000;
     private static final long SILENT_AFTER_MILLIS = 25_000;
 
@@ -37,18 +39,23 @@ class LobbySocketHandler extends TextWebSocketHandler {
      * @param settings only the ones to change
      */
     record ClientMessage(String type, String code, String token, String attributeId, Direction direction,
-                         JsonNode settings) {
+                         JsonNode settings, String playerId) {
     }
 
     private static class Client {
         private final WebSocketConnection connection;
+        private final String address;
+        private final RateLimiter.Allowance messages;
+        private volatile boolean flooded = false;
         private volatile long lastHeard = System.nanoTime();
         private Lobby lobby; //null until connected to a lobby
         private String token;
         private boolean disconnected = false;
 
-        private Client(WebSocketConnection connection) {
+        private Client(WebSocketConnection connection, String address, int messagesPerSecond) {
             this.connection = connection;
+            this.address = address;
+            this.messages = new RateLimiter.Allowance(messagesPerSecond * 3, messagesPerSecond);
         }
 
         /** Does nothing if the connection has closed, as the lobby would never be told. */
@@ -75,15 +82,29 @@ class LobbySocketHandler extends TextWebSocketHandler {
     private final Map<String, Client> clients = new ConcurrentHashMap<>();
     private final LobbyService lobbies;
     private final ObjectMapper json;
+    private final Limits limits;
 
-    LobbySocketHandler(LobbyService lobbies, ObjectMapper json) {
+    LobbySocketHandler(LobbyService lobbies, ObjectMapper json, Limits limits) {
+        this.limits = limits;
         this.lobbies = lobbies;
         this.json = json;
     }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
-        clients.put(session.getId(), new Client(new WebSocketConnection(session, json)));
+        clients.put(session.getId(), new Client(new WebSocketConnection(session, json),
+                (String) session.getAttributes().get(ADDRESS), limits.messagesPerSecond()));
+    }
+
+    /** Remembers where a connection is from, or refuses it if there are too many. */
+    boolean accept(String address, Map<String, Object> attributes) {
+        attributes.put(ADDRESS, address);
+        return clients.size() < limits.connections()
+                && clients.values().stream().filter(c -> c.address.equals(address)).count() < limits.connectionsPerAddress();
+    }
+
+    int count() {
+        return clients.size();
     }
 
     @Override
@@ -106,7 +127,12 @@ class LobbySocketHandler extends TextWebSocketHandler {
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage text) {
         Client client = clients.get(session.getId());
-        if (client == null) {
+        if (client == null || client.flooded) {
+            return;
+        }
+        if (!client.messages.take()) {
+            client.flooded = true;
+            client.connection.close("Too many messages were sent");
             return;
         }
         client.lastHeard = System.nanoTime();
@@ -136,6 +162,7 @@ class LobbySocketHandler extends TextWebSocketHandler {
             case "start" -> lobby.start(client.token);
             case "pick" -> lobby.pick(client.token, new Selection(message.attributeId(), message.direction()));
             case "continue" -> lobby.continueGame(client.token);
+            case "kick" -> lobby.kick(client.token, message.playerId());
             case "leave" -> lobby.leave(client.token);
             default -> throw unknownMessage();
         }

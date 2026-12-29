@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getDecks } from './api'
 import { DeckPreview } from './DeckPreview'
 import { DeckUpload } from './DeckUpload'
+import { RemoveButton } from './RemoveButton'
 import type { ClientMessage, DeckSummary, LobbySettings, LobbyState, Seat } from './types'
 
 const UPLOADED_DECK = 'uploaded'
@@ -31,6 +32,7 @@ export function LobbyScreen({ seat, state, canAct, send }: Props) {
                 {[p.id === state.you && 'You', p.id === state.hostId && 'Host', !p.connected && 'Reconnecting']
                   .filter(Boolean).join(', ')}
               </span>
+              {isHost && p.id !== state.you && <RemoveButton player={p} disabled={!canAct} send={send} />}
             </li>
           ))}
           {Array.from({ length: emptySeats }, (_, i) => <li key={i} className="empty">Empty seat</li>)}

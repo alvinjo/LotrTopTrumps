@@ -109,4 +109,5 @@ export type ClientMessage =
   | { type: 'start' }
   | { type: 'pick'; attributeId: string; direction: Direction }
   | { type: 'continue' }
+  | { type: 'kick'; playerId: string }
   | { type: 'leave' }

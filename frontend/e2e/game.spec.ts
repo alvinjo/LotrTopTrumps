@@ -199,6 +199,25 @@ test('someone who disappears is dropped and the other player wins', async ({ bro
   await expect(finished(alice)).toContainText('Bob')
 })
 
+test('the host can remove players before and during a game', async ({ browser }) => {
+  const alice = await newPlayer(browser)
+  const bob = await newPlayer(browser)
+  const carol = await newPlayer(browser)
+  const invite = await create(alice, 'Alice')
+  alice.on('dialog', dialog => dialog.accept())
+  await join(bob, invite, 'Bob')
+  await expect(bob.getByRole('button', { name: /^Remove/ })).toHaveCount(0)
+  await alice.getByRole('button', { name: 'Remove Bob' }).click()
+  await expect(bob.getByText('The host removed you from the lobby')).toBeVisible()
+
+  await join(carol, invite, 'Carol')
+  await alice.getByRole('button', { name: 'Start game' }).click()
+  await alice.getByText('Remove a player').click()
+  await alice.getByRole('button', { name: 'Remove Carol' }).click()
+  await expect(carol.getByText('The host removed you from the lobby')).toBeVisible()
+  await expect(alice.getByRole('heading', { name: 'You win!' })).toBeVisible()
+})
+
 test('losing the network and coming back keeps your seat', async ({ browser }) => {
   const alice = await newPlayer(browser)
   const bob = await newPlayer(browser)

@@ -42,6 +42,7 @@ public class Lobby {
 
     private final List<Member> members = new ArrayList<>(); //longest-waiting first
     private int membersSoFar = 0;
+    private final Set<String> removedAddresses = new HashSet<>(); //who the host doesn't want back
     private String hostId;
     private LobbySettings settings;
     private Deck deck;
@@ -76,12 +77,22 @@ public class Lobby {
         return code;
     }
 
-    /** Takes a seat. The player then has the usual reconnect time to open their connection. */
-    public synchronized Seat join(String requestedName) {
+    /**
+     * Takes a seat. The player then has the usual reconnect time to open their connection.
+     *
+     * @param address where the player is connecting from, so they can be kept out if they are removed
+     */
+    public synchronized Seat join(String requestedName, String address) {
         checkOpen();
+        if (removedAddresses.contains(address)) {
+            throw new LobbyException(Code.REMOVED, "The host removed you from this lobby");
+        }
         String name = requestedName == null ? "" : requestedName.strip();
         if (!NAME.matcher(name).matches()) {
             throw new LobbyException(Code.INVALID, "Names are 1 to 15 letters, numbers, spaces, - or _");
+        }
+        if (NameFilter.isOffensive(name)) {
+            throw new LobbyException(Code.INVALID, "Choose a different name");
         }
         if (phase == Phase.PLAYING) {
             throw new LobbyException(Code.IN_PROGRESS, "The game has already started");
@@ -92,7 +103,7 @@ public class Lobby {
         if (members.stream().anyMatch(m -> m.name.equalsIgnoreCase(name))) {
             throw new LobbyException(Code.NAME_TAKEN, "Someone in the lobby is already using that name");
         }
-        Member member = new Member("p" + ++membersSoFar, newToken(), name);
+        Member member = new Member("p" + ++membersSoFar, newToken(), name, address);
         members.add(member);
         if (hostId == null) {
             hostId = member.id;
@@ -125,6 +136,26 @@ public class Lobby {
 
     public synchronized void leave(String token) {
         remove(member(token), "You left the lobby");
+    }
+
+    /** Removes another player, even during a game, and stops them from joining again. */
+    public synchronized void kick(String token, String playerId) {
+        Member host = checkHost(token);
+        Member member = members.stream().filter(m -> m.id.equals(playerId)).findFirst().orElse(null);
+        if (member == null) {
+            return; //they have just left
+        }
+        if (member == host) {
+            throw new LobbyException(Code.INVALID, "You can't remove yourself");
+        }
+        if (!member.address.equals(host.address)) { //otherwise it would keep out everyone in the host's home
+            removedAddresses.add(member.address);
+        }
+        remove(member, "The host removed you from the lobby");
+    }
+
+    synchronized boolean isPlaying() {
+        return phase == Phase.PLAYING;
     }
 
     /** @param change makes the new settings from the current ones, so quick changes can't undo each other */
@@ -350,10 +381,16 @@ public class Lobby {
         }
     }
 
-    private void checkHostBetweenGames(String token) {
-        if (!member(token).id.equals(hostId)) {
+    private Member checkHost(String token) {
+        Member member = member(token);
+        if (!member.id.equals(hostId)) {
             throw new LobbyException(Code.NOT_HOST, "Only the host can do that");
         }
+        return member;
+    }
+
+    private void checkHostBetweenGames(String token) {
+        checkHost(token);
         if (phase == Phase.PLAYING) {
             throw new LobbyException(Code.IN_PROGRESS, "The game has already started");
         }
@@ -416,13 +453,15 @@ public class Lobby {
         private final String id;
         private final String token;
         private final String name;
+        private final String address;
         private final LobbyTimer reconnectTimer = new LobbyTimer();
         private Connection connection; //null while disconnected
 
-        private Member(String id, String token, String name) {
+        private Member(String id, String token, String name, String address) {
             this.id = id;
             this.token = token;
             this.name = name;
+            this.address = address;
         }
     }
 

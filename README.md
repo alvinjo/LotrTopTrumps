@@ -26,4 +26,4 @@ Hosts can also upload a deck to a private lobby, which is deleted when the lobby
 - Columns in `(inches)` can have heights like `5'10"`.
 - The deck is named after the file.
 
-See the [plan](/docs/web-version-plan.md) for what's next.
+See [going live](/docs/going-live.md) to host it, and the [plan](/docs/web-version-plan.md) for what's next.

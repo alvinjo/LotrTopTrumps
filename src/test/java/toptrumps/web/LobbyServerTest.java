@@ -28,7 +28,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Plays against the real server over HTTP and WebSockets, with shortened timings. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "toptrumps.timings.turn=400ms", "toptrumps.timings.reconnect=3s", "toptrumps.timings.reveal=100ms"})
+        "toptrumps.timings.turn=400ms", "toptrumps.timings.reconnect=3s", "toptrumps.timings.reveal=100ms",
+        "server.forward-headers-strategy=native", //so tests can pretend to be different people
+        "toptrumps.limits.creates-per-minute=100", "toptrumps.limits.joins-per-minute=100",
+        "toptrumps.limits.connections-per-address=100",
+        "toptrumps.limits.messages-per-second=100"}) //these players act far faster than people
 @Timeout(60)
 class LobbyServerTest {
 
@@ -234,6 +238,65 @@ class LobbyServerTest {
         HttpResponse<String> tooBig = upload(host, token, new byte[300 * 1024]);
         assertEquals(400, tooBig.statusCode());
         assertTrue(tooBig.body().contains("256 KB"));
+    }
+
+    private HttpResponse<String> createFrom(String address) throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/lobbies"))
+                .header("Content-Type", "application/json").header("X-Forwarded-For", address)
+                .POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void oneAddressCannotKeepCreatingLobbies() throws Exception {
+        HttpResponse<String> response = null;
+        for (int i = 0; i < 110; i++) {
+            response = createFrom("2001:db8:1:2::" + Integer.toHexString(i + 1)); //all one home
+        }
+        assertEquals(429, response.statusCode());
+        assertEquals("TOO_MANY", json.readTree(response.body()).get("code").asString());
+        assertEquals(400, createFrom("2001:db8:1:3::1").statusCode());
+        assertEquals(400, createFrom("203.0.113.5").statusCode());
+    }
+
+    @Test
+    void oneAddressCannotOpenEndlessConnections() {
+        List<WebSocket> sockets = new ArrayList<>();
+        ExecutionException refused = assertThrows(ExecutionException.class, () -> {
+            for (int i = 0; i < 110; i++) {
+                sockets.add(HTTP.newWebSocketBuilder().header("X-Forwarded-For", "203.0.113.9")
+                        .buildAsync(URI.create("ws://localhost:" + port + "/ws"), new WebSocket.Listener() {
+                        }).get());
+            }
+        });
+        assertInstanceOf(java.net.http.WebSocketHandshakeException.class, refused.getCause());
+        assertTrue(sockets.size() >= 100);
+        sockets.forEach(WebSocket::abort);
+    }
+
+    @Test
+    void floodingMessagesClosesTheConnection() throws Exception {
+        Browser browser = new Browser(create("Host", 2, "PRIVATE"), false);
+        browser.waitForPhase("WAITING");
+        try {
+            for (int i = 0; i < 2000; i++) {
+                browser.say("{\"type\":\"continue\"}");
+            }
+        } catch (java.util.concurrent.CompletionException e) {
+            //closed part way through
+        }
+        assertEquals(4000, browser.closed.get(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void theSiteWorksBehindAnHttpsProxyAndReportsItsHealth() throws Exception {
+        WebSocket socket = HTTP.newWebSocketBuilder().header("Origin", "https://localhost:" + port)
+                .header("X-Forwarded-Proto", "https").header("X-Forwarded-Port", String.valueOf(port))
+                .buildAsync(URI.create("ws://localhost:" + port + "/ws"), new WebSocket.Listener() {
+                }).get(5, TimeUnit.SECONDS);
+        socket.abort();
+        HttpResponse<String> health = send("GET", "/api/health", "");
+        assertEquals("ok", health.body());
+        assertTrue(health.headers().firstValue("Content-Security-Policy").isPresent());
     }
 
     @Test

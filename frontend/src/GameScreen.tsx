@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { PlayingCard } from './PlayingCard'
+import { RemoveButton } from './RemoveButton'
 import { describeRound, RoundCards } from './RoundCards'
 import type { ClientMessage, Direction, Game, LobbyState, Round } from './types'
 
@@ -64,6 +65,15 @@ export function GameScreen({ state, game, timerEnds, canAct, send }: Props) {
                 allowLow={state.settings.allowLow} onPick={myTurn && canAct && !sent ? pick : undefined} />
             : <p className="panel">You're out of cards. Stay and watch how it ends.</p>}
         </>
+      )}
+      {state.you === state.hostId && state.players.length > 1 && (
+        <details>
+          <summary>Remove a player</summary>
+          <div className="actions">
+            {state.players.filter(p => p.id !== state.you).map(p =>
+              <RemoveButton key={p.id} player={p} disabled={!canAct} withName send={send} />)}
+          </div>
+        </details>
       )}
     </main>
   )

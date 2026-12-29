@@ -11,7 +11,10 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${port}`, channel: 'chrome', trace: 'retain-on-failure' },
   webServer: {
     command: `java -jar ../target/Lotr-1.0-SNAPSHOT.jar --server.port=${port}`
-      + ' --toptrumps.timings.reconnect=4s',
+      + ' --toptrumps.timings.reconnect=4s'
+      // Every test comes from the same address
+      + ' --toptrumps.limits.creates-per-minute=1000 --toptrumps.limits.joins-per-minute=1000'
+      + ' --toptrumps.limits.requests-per-minute=5000 --toptrumps.limits.connections-per-address=500',
     url: `http://localhost:${port}/api/decks`,
   },
 })
